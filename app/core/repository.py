@@ -19,6 +19,12 @@ from .db import (
 )
 from .models import Entry, Phrase, split_pos, split_tags
 
+# 「已掌握」的阈值只有一份定义，在 `review_stats` 里。这里导入而不是各写一份：
+# 早先仓储层只看间隔（≥21 天）、统计层还要求次数（≥3 次），于是同一个词在
+# 「已掌握」筛选里出现、在统计卡里不计数。两套判据各自都说得通，合起来就是
+# 「下拉写 12 条，点开 9 条」那类没人能复现的投诉。
+from .review_stats import MASTERED_MIN_COUNT, MASTERED_MIN_INTERVAL
+
 # 学习状态的筛选项。空串是「全部」，同时充当 `query_entries` 的默认值。
 #
 # 只给这三个分面，不按「已复习 / 学习中」再切：SM-2 的间隔是连续的，任何
@@ -41,11 +47,10 @@ STATE_LABELS: dict[str, str] = {
     STATE_ARCHIVED: "已归档",
 }
 
-# 「已掌握」的判据：SM-2 推出来的下次间隔超过三周。这不是一个严格的阈值，
-# 而是 SM-2 自己的量级——初始间隔 1 天，每次乘 ease（2.5 起），大约四次「记住了」
-# 就跨过 21 天。写死在这里而不是放进配置：它描述的是「多长算记住」，不该由
-# 用户在设置里调，而调它的需求如果真出现，那时再加开关。
-MASTERED_INTERVAL = 21.0
+# 「已掌握」的判据在 `review_stats` 里：复习过至少 3 次，且当前间隔 ≥ 21 天。
+# 21 天不是随手定的阈值，而是 SM-2 自己的量级——初始间隔 1 天，每次乘 ease
+# （2.5 起），大约四次「记住了」就跨过三周。判据放那一份而不是这里各写一份，
+# 见文件顶部那条导入的说明。
 
 
 def _matches_state(
@@ -70,7 +75,10 @@ def _matches_state(
     if state == STATE_NEW:
         return int(count) == 0
     if state == STATE_MASTERED:
-        return float(interval) >= MASTERED_INTERVAL
+        return (
+            int(count) >= MASTERED_MIN_COUNT
+            and float(interval) >= MASTERED_MIN_INTERVAL
+        )
     return True
 
 
@@ -303,8 +311,8 @@ class Repository:
         是新内容」，不是「库里有没有这一行」。两者在读取-修改-写入场景下不同。
         """
         row = cur.execute(
-            "SELECT id, created_at, notes, tags, contextual_meaning "
-            "FROM entries WHERE lemma = ?",
+            "SELECT id, created_at, notes, tags, contextual_meaning, archived_at"
+            " FROM entries WHERE lemma = ?",
             (entry.lemma,),
         ).fetchone()
         if row and fresh_content:
@@ -330,6 +338,16 @@ class Repository:
         「太简单」的词，或者回去给它补一条备注，都是在说「我现在要这个词」。
         让归档状态挡在这类操作前面，用户会看到「改完就消失了」，而界面上没有
         任何地方解释它去了哪。
+
+        **复活要把复习计划一起放回去。** `archive()` 当时清掉了 `review_due`，
+        只清 `archived_at` 的话，这个词既不在归档池、也不在任何学习状态里：
+        列表里看得见，复习队列里永远没有它，「待复习」角标不涨，用户以为程序
+        忘了它。这里的 `CASE` 只在「原来确实归档了」时把到期时间设成此刻，
+        正常编辑不碰复习计划。
+
+        `review_due` 的占位符排在 `WHERE` 前面但在 `updated_at` 之后，看着别扭，
+        是因为 SQLite 的 `SET` 右侧一律读**改之前**的值：`archived_at` 出现在
+        `archived_at=''` 之后仍然表示旧值，而参数顺序必须跟占位符顺序一致。
         """
         entry.id = row["id"]
         entry.created_at = row["created_at"]
@@ -339,8 +357,10 @@ class Repository:
                definition_zh=?, example=?, example_zh=?, synonyms_json=?,
                collocations_json=?, contextual_meaning=?, usage_note=?,
                notes=?, tags=?, source=?, prompt_version=?,
-               archived_at='', updated_at=? WHERE id=?""",
-            params + (entry.id,),
+               archived_at='', updated_at=?,
+               review_due = CASE WHEN archived_at <> '' THEN ? ELSE review_due END
+               WHERE id=?""",
+            params + (now, entry.id),
         )
 
     def _insert_row(self, cur, entry: Entry, params: tuple, now: str) -> None:
@@ -513,7 +533,7 @@ class Repository:
         start: str = "",
         end: str = "",
         *,
-        archived: bool = False,
+        archived: bool | None = False,
         strict_start: bool = False,
     ) -> list[Entry]:
         """按**添加时间**取词条，空串表示该端不限。
@@ -530,8 +550,14 @@ class Repository:
         `strict_start` 决定 `start` 是 `>=` 还是 `>`。「自上次导出以来」必须
         用 `>`：上次导出那一刻创建的词已经在那份文件里了，`>=` 会把它再导一次，
         而重复的卡片导进 Anki 之后要人工挑出来。
+
+        `archived` 是三态而不是布尔：True 只取归档池，False 只取在用词条，
+        `None` 两边都要。「近七天新增了几条」是过去发生的事，不该因为后来归档
+        而变少，那个调用点传的就是 `None`。
         """
-        clauses = ["archived_at " + ("!= ''" if archived else "= ''")]
+        clauses: list[str] = []
+        if archived is not None:
+            clauses.append("archived_at " + ("!= ''" if archived else "= ''"))
         params: list[str] = []
         if start:
             clauses.append("created_at > ?" if strict_start else "created_at >= ?")
@@ -539,8 +565,9 @@ class Repository:
         if end:
             clauses.append("created_at <= ?")
             params.append(end)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = (
-            f"SELECT {_COLUMNS} FROM entries WHERE {' AND '.join(clauses)} "
+            f"SELECT {_COLUMNS} FROM entries{where} "
             "ORDER BY created_at ASC, id ASC"
         )
         return [Entry.from_row(r) for r in self.conn.execute(sql, tuple(params))]

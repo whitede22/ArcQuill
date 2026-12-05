@@ -11,6 +11,7 @@ from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from . import config as config_module
 from .config import (
     APP_DIR,
     APP_NAME,
@@ -184,12 +185,17 @@ def _vocab_bucket(conn) -> str:
 def main() -> int:
     # 日志要在**迁移之前**就位：迁移是会动用户数据的操作，它失败的那一次
     # 最需要留痕，而它恰好发生在所有正常路径之前。
-    migrated = migrate_legacy_home()
+    #
+    # 顺序即证据。早先这三行的注释是这么写的，代码却把迁移排在日志前面，
+    # 结果是迁移失败时一个字都没留下，用户只看到一个空生词本。别再调回去。
     ensure_dir()
     setup_logging(APP_DIR)
+    migrated = migrate_legacy_home()
     log = get_logger("main")
     if migrated:
         log.info("已从旧数据目录迁移到 %s", APP_DIR)
+    elif config_module.MIGRATION_ERROR:
+        log.error("数据目录迁移失败：%s", config_module.MIGRATION_ERROR)
     config = load_config()
 
     app = QApplication(sys.argv)
@@ -218,6 +224,18 @@ def main() -> int:
             "如果找不到窗口，看一下任务栏右下角的托盘图标。",
         )
         return 0
+
+    # 迁移失败必须当场说。此刻界面还没建，但用户接下来看到的会是一个空生词本，
+    # 而「词没了」与「词在旧目录里、只是没搬过来」是完全不同的两件事：前者要
+    # 赶快去找备份，后者只要把文件拷过来。不说这一句，用户会按前者处理。
+    if config_module.MIGRATION_ERROR:
+        QMessageBox.warning(
+            None,
+            "旧词库还在，但没能自动搬过来",
+            f"{config_module.MIGRATION_ERROR}\n\n"
+            "这次打开的是一个空词库。旧数据目录按设计保留着，没有删。\n"
+            f"可以把它里面的数据库文件复制到：\n{DB_PATH}",
+        )
 
     conn = connect(DB_PATH)
     init_db(conn)

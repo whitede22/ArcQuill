@@ -52,8 +52,18 @@ def _clean_home() -> None:
 atexit.register(_clean_home)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QEventLoop, QMimeData, QPointF, QRect, QSize, Qt, QTimer, QUrl  # noqa: E402
-from PySide6.QtGui import QColor, QDropEvent, QImage, QPainter, QPalette  # noqa: E402
+from PySide6.QtCore import (  # noqa: E402
+    QEvent,
+    QEventLoop,
+    QMimeData,
+    QPointF,
+    QRect,
+    QSize,
+    Qt,
+    QTimer,
+    QUrl,
+)
+from PySide6.QtGui import QColor, QDropEvent, QImage, QMouseEvent, QPainter, QPalette  # noqa: E402
 from PySide6.QtWidgets import (  # noqa: E402
     QApplication,
     QCheckBox,
@@ -1041,6 +1051,13 @@ EXPECT: dict = {
     "太简单单独计数": True,
     "归档的词不再进复习队列": True,
     "复习会话评完推进或结束": True,
+    # 一次点击只推进一张。这条现在就该是绿的：真实双击的第二下落在重画后的空白处。
+    # 留着它是因为「一张只评一次」目前靠「评完就整块重画」这条巧合维持。
+    "一次点击只推进一张": True,
+    "连点复习分段不重复建实例": True,
+    "连点复习分段不多挂一页": True,
+    "复习页确实被挂上了": True,
+    "离开复习页会收起会话": True,
     # 容器底色（详情区面板 / 对话框）必须由主题给。系统开深色模式时，没有
     # 背景规则的容器会漏出系统色，与主题给的文字色撞成「深字压深底」。
     #
@@ -3264,6 +3281,82 @@ def main() -> int:
             ]
             results["归档的词不再进复习队列"] = still_due == []
         dlg.deleteLater()
+
+        # ③ 一次点击只推进一张。走真实事件派发，不直接调 `_grade()`。
+        #
+        # 双击的第二下由系统投递给「此刻在该坐标上的控件」，不是投递给第一下的那
+        # 一个；两次之间必须让事件循环转一圈，那才是真实节奏（Qt 在投递下一个原生
+        # 鼠标事件之前会先处理 DeferredDelete）。少了这一步，测的就是「两次点击之间
+        # 事件循环一次都没转」这种不存在的时序，而它给出的结论正好相反。
+        def _click(target, point, double: bool = False) -> None:
+            child = target.childAt(point) or target
+            local = child.mapFrom(target, point)
+            kinds = [QEvent.Type.MouseButtonDblClick]
+            if not double:
+                kinds = [QEvent.Type.MouseButtonPress]
+            for kind in [*kinds, QEvent.Type.MouseButtonRelease]:
+                QApplication.sendEvent(
+                    child,
+                    QMouseEvent(
+                        kind,
+                        local,
+                        child.mapToGlobal(local),
+                        Qt.MouseButton.LeftButton,
+                        Qt.MouseButton.LeftButton,
+                        Qt.KeyboardModifier.NoModifier,
+                    ),
+                )
+
+        def _counts() -> dict[int, int]:
+            return {
+                int(row["id"]): int(row["review_count"])
+                for row in repo.conn.execute("SELECT id, review_count FROM entries")
+            }
+
+        repo.upsert(Entry(lemma="clickprobe1", definition_zh="点击探针"))
+        repo.upsert(Entry(lemma="clickprobe2", definition_zh="点击探针"))
+        click_dlg = rd.ReviewDialog(repo, window._theme, parent=window)
+        # 必须真的 show 一次：`childAt` 靠布局算出的几何，没显示过的窗口里每个
+        # 子控件的矩形都是默认值，点击会落到对话框本身，什么都评不到。
+        click_dlg.show()
+        app.processEvents()
+        click_dlg._reveal()
+        app.processEvents()
+        hit = {b.text(): b for b in click_dlg._grade_buttons}["记住了"]
+        spot = hit.mapTo(click_dlg, hit.rect().center())
+        seen_before = _counts()
+        _click(click_dlg, spot)
+        app.processEvents()
+        _click(click_dlg, spot, double=True)
+        app.processEvents()
+        seen_after = _counts()
+        moved = [i for i in seen_after if seen_after[i] != seen_before.get(i)]
+        results["一次点击只推进一张"] = (
+            len(moved) == 1
+            and seen_after[moved[0]] == seen_before.get(moved[0], 0) + 1
+        )
+        click_dlg.deleteLater()
+        app.processEvents()
+
+        # ④ 连点「复习」分段不该再建一个会话。
+        #
+        # 分段按钮是互斥组，点已经选中的那颗照样发 clicked；而 `_show_page` 只在
+        # 「目标页不是复习页」时才拆。于是第二次进 `_open_review` 会新建一个实例、
+        # 把旧的挤在内容区里，那一轮的成绩永远等不到结算。
+        window._show_page(mw.PAGE_REVIEW)
+        app.processEvents()
+        first_session = window.review
+        pages_before = window.content.count()
+        window._show_page(mw.PAGE_REVIEW)
+        app.processEvents()
+        results["连点复习分段不重复建实例"] = window.review is first_session
+        results["连点复习分段不多挂一页"] = window.content.count() == pages_before
+        results["复习页确实被挂上了"] = (
+            first_session is not None and pages_before >= 1
+        )
+        window._show_page(mw.PAGE_WORDS)
+        app.processEvents()
+        results["离开复习页会收起会话"] = window.review is None
 
         print(
             f"  INFO  复习：按钮={results['待复习按钮显示计数']} "

@@ -23,21 +23,27 @@ MASTERED_MIN_INTERVAL = 21.0
 
 
 def summary(conn: sqlite3.Connection) -> dict:
-    """返回学习摘要。库是空的也能调，不会抛。"""
+    """返回学习摘要。库是空的也能调，不会抛。
+
+    三条查询都带 `archived_at = ''`。归档是「这个词离开学习循环」，它不该再出现
+    在任何学习数字里；早先这三条 SQL 是全表扫的，于是统计卡说「已掌握 1」，而左栏
+    筛「已掌握」是 0 条——两个数字都对得上各自的实现，只是实现不是同一件事。
+    """
     try:
         row = conn.execute(
             "SELECT"
             " COUNT(*) FILTER (WHERE review_due <> '') AS planned,"
             " COUNT(*) FILTER (WHERE review_count > 0) AS reviewed"
-            " FROM entries"
+            " FROM entries WHERE archived_at = ''"
         ).fetchone()
         mastered = conn.execute(
             "SELECT COUNT(*) FROM entries"
-            " WHERE review_count >= ? AND review_interval >= ?",
+            " WHERE archived_at = '' AND review_count >= ? AND review_interval >= ?",
             (MASTERED_MIN_COUNT, MASTERED_MIN_INTERVAL),
         ).fetchone()[0]
         avg = conn.execute(
-            "SELECT AVG(review_interval) FROM entries WHERE review_count > 0"
+            "SELECT AVG(review_interval) FROM entries"
+            " WHERE archived_at = '' AND review_count > 0"
         ).fetchone()[0]
     except sqlite3.Error:
         return {"planned": 0, "reviewed": 0, "mastered": 0, "avg_interval": 0.0}

@@ -48,6 +48,10 @@ DB_PATH = APP_DIR / "arcquill.db"
 ANALYTICS_PATH = APP_DIR / "analytics.db"
 # 迁移留痕。旧目录现在保留不删，用户翻到时得有处可查它是怎么来的。
 MIGRATION_MARK = APP_DIR / "migrated_from.txt"
+# 上一次迁移失败的原因，空串表示没失败。启动流程靠它区分「没得迁」与「迁失败」：
+# 两者都返回 False，但对用户的含义相反，前者无事发生，后者要立刻告诉他旧词库
+# 还在哪个目录里。用模块级变量而不是改返回值，理由见 `_migrate_from`。
+MIGRATION_ERROR = ""
 
 # 旧数据目录与各自的数据库文件名（迁移用）。按「新 → 旧」排列：两代目录同时
 # 存在时优先搬最近的一代。它们只在这里定义一份，迁移逻辑与自检都从这取值，
@@ -191,7 +195,14 @@ def _write_migration_mark(source: Path) -> None:
 
 
 def _migrate_from(source: Path, db_name: str) -> bool:
-    """把 `source` 整个搬到 APP_DIR。成功返回 True，**但不删源目录**。"""
+    """把 `source` 整个搬到 APP_DIR。成功返回 True，**但不删源目录**。
+
+    失败时把原因写进 `MIGRATION_ERROR` 并记一条 error 级日志。返回值表达的是
+    「有没有迁成」，而「没得迁」与「迁失败」都得返回 False——两件事对用户的
+    含义完全相反，不能合流成一个布尔值。加一个模块级变量比改返回类型便宜，
+    也不会波及启动流程与检查脚本。
+    """
+    global MIGRATION_ERROR
     try:
         APP_DIR.mkdir(parents=True, exist_ok=True)
         for item in source.iterdir():
@@ -203,7 +214,9 @@ def _migrate_from(source: Path, db_name: str) -> bool:
         old_db = APP_DIR / db_name
         if old_db.exists() and old_db != DB_PATH:
             old_db.replace(DB_PATH)
-    except OSError:
+    except OSError as exc:
+        MIGRATION_ERROR = f"复制 {source} 时出错：{exc}"
+        _log_migration(MIGRATION_ERROR)
         return False
 
     # 源里有库就必须验得过去；源里本来没有库（只配过设置、没查过词）则跳过。
@@ -212,13 +225,32 @@ def _migrate_from(source: Path, db_name: str) -> bool:
         # 下次启动看到 DB_PATH 已存在就直接跳过迁移，然后去打开这个打不开的库，
         # 而用户真正的词库还好端端躺在旧目录里——表现为「升级后词全没了」。
         DB_PATH.unlink(missing_ok=True)
+        MIGRATION_ERROR = f"{source} 里的 {db_name} 没能通过完整性校验"
+        _log_migration(MIGRATION_ERROR)
         return False
     # **不删旧目录。** 校验通过也不删：这一步是不可逆的，而它换来的只是
     # 「少一个目录」。判据出错（假阳性）时用户两头空，代价与收益完全不成比例；
     # 判据出错（假阴性）时最坏也只是下次启动再搬一遍，而那时 DB_PATH 已存在，
     # 连搬都不会搬。所以留下它，写一行来源说明让用户知道那是什么。
+    MIGRATION_ERROR = ""
     _write_migration_mark(source)
     return True
+
+
+def _log_migration(message: str) -> None:
+    """把迁移失败写进日志。
+
+    日志模块在函数里导入：`log` 依赖 Path，本模块是路径的来源，顶层互相导入
+    会绕成环。迁移失败时日志系统已经初始化好了（见 `main()` 里的顺序），所以
+    这一行确实能落盘——早先日志在迁移之后才初始化，迁移失败的那一次恰好是
+    唯一没有记录的一次。
+    """
+    try:
+        from .core.log import get_logger  # noqa: PLC0415
+
+        get_logger("config").error("数据目录迁移失败：%s", message)
+    except Exception:  # noqa: BLE001 - 记日志失败不能再抛，否则迁移的锅变成启动的锅
+        pass
 
 
 def migrate_legacy_home() -> bool:
@@ -236,6 +268,10 @@ def migrate_legacy_home() -> bool:
     - 失败返回 False 但不抛异常：数据还在旧目录，下次启动会再试。宁可少迁一次，
       也不在迁移失败时把用户挡在启动之外——迁移是便利，不该变成故障源。
     """
+    global MIGRATION_ERROR
+    # 每次进来先清空：这个变量描述的是「这一次」的结果，残留上一次的失败原因会
+    # 让「本次没得迁」被误报成「本次迁失败」。
+    MIGRATION_ERROR = ""
     if APP_DIR != Path.home() / ".arcquill":
         return False  # 用户显式指定了数据目录，不擅自迁移
     if DB_PATH.exists():
