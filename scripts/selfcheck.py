@@ -158,6 +158,24 @@ def _blend(base: str, under: int, percent: float) -> str:
     return "#" + "".join(f"{v:02X}" for v in values)
 
 
+def _speech_played(available: bool, devices: int, spoken_ms: int) -> bool:
+    """朗读取证是否通过。三种情况要分开。
+
+    系统没有语音包，跳过；有语音包但**没有任何音频输出端点**，也跳过；
+    有端点却没出声（`WaitUntilDone` 立刻返回），判红。
+
+    中间那种是 GitHub `windows-latest` 的常态：SAPI 对象建得出来、`Speak`
+    也返回成功，而机器上没有地方放声音。v1.8.0 的发布提交正是因为这条断言，
+    tag 打在一个 CI 失败的提交上。把「环境没有端点」判成「代码坏了」，门禁就
+    从判据变成了噪音，之后每次红都没人看。
+    """
+    if not available:
+        return True
+    if devices <= 0:
+        return True
+    return spoken_ms >= 50
+
+
 def _py_code_only(src: str) -> str:
     """去掉 Python 源码里的注释，**保留字符串**。
 
@@ -6635,6 +6653,7 @@ def main() -> int:
     _check_v15_features(tmpdir)
     _check_v16_features(tmpdir)
     _check_v17_features()
+    _check_v19_fixes(tmpdir)
 
     print("=" * 56)
     for name in PASSED:
@@ -7094,15 +7113,27 @@ def _check_v15_features(tmpdir: Path) -> None:
     # 唯一的判据是**引擎真的开始念了**——`WaitUntilDone` 只有真的在念才会阻塞。
     #
     # 阈值 50ms：念一个单词的耗时远大于它；而「交出去就返回」的假成功是 0ms。
-    # 没有语音包的机器会跳过这条而不是报红。
+    # 判据本身还有一层前提：这台机器必须有地方放声音。没有输出端点时跳过，
+    # 理由写在 `_speech_played` 里。
+    _audio_devices = 0
+    try:
+        _audio_devices = int(_speaker.output_devices())
+    except Exception:  # noqa: BLE001 - 读不出来就当没有，走跳过分支
+        _audio_devices = 0
+    check("音频输出设备数读得出来", isinstance(_audio_devices, int))
+    check("（自证）没有输出端点时朗读取证跳过", _speech_played(True, 0, 0))
+    check("（自证）有端点但 0ms 返回仍判红", not _speech_played(True, 2, 0))
+    check("（自证）真的念了就算通过", _speech_played(True, 2, 120))
+    check("（自证）没有语音包时直接通过", _speech_played(False, 0, 0))
+
     _spoken_ms = 0
     if _speaker.available():
         if _speaker.say("probe"):
             _spoken_ms = _speaker.wait(3000)
     check(
         "朗读真的进了引擎（假成功会在 0ms 返回）",
-        not _speaker.available() or _spoken_ms >= 50,
-        f"{_spoken_ms}ms",
+        _speech_played(_speaker.available(), _audio_devices, _spoken_ms),
+        f"{_spoken_ms}ms 设备={_audio_devices} 语音包={_speaker.available()}",
     )
 
     # 关窗时仍在跑的任务（检查更新、导出）会在主线程回到事件循环之后才返回，
@@ -7442,6 +7473,191 @@ def _check_v17_features() -> None:
     check("版本校验拒绝五段", _coerce_version("1.2.3.4.5") is None)
     check("空版本号合法（表示还没有锚点）", _coerce_version("") == "")
     check("版本校验拒绝非字符串", _coerce_version(1.7) is None)
+
+
+def _check_v19_fixes(tmpdir: Path) -> None:
+    """v1.9 修复项：统计口径、恢复归档、编辑归档词、按日取词。
+
+    这一组守的是同一件事：归档是后加的维度，写入端与读取端没有共用一份「归档
+    状态下各字段的合法取值」的定义。读取端到处带着 `archived_at = ''`，统计摘要
+    一条都没带；`unarchive` 把间隔清零而 `sm2` 在次数够时走乘算，于是
+    `0 * ease = 0`；`upsert` 复活归档词时只清 `archived_at` 不同步 `review_due`，
+    词就悬在四种状态之外。三条都不报错，用户能看到的只是数字不对或词老出现。
+    """
+    from datetime import datetime, timedelta  # noqa: PLC0415
+
+    from app.core import repository as repo_mod  # noqa: PLC0415
+    from app.core import review as rv  # noqa: PLC0415
+    from app.core import review_stats as rs  # noqa: PLC0415
+    from app.core.repository import (  # noqa: PLC0415
+        STATE_DUE,
+        STATE_MASTERED,
+        STATE_NEW,
+        entry_matches_state,
+    )
+
+    conn = connect(tmpdir / "v19.db")
+    try:
+        init_db(conn)
+        repo = Repository(conn)
+        now_dt = datetime.now()
+        now = rv.format_timestamp(now_dt)
+        later = rv.format_timestamp(now_dt + timedelta(days=30))
+
+        def seed(lemma: str, **kw) -> Entry:
+            return repo.upsert(Entry(lemma=lemma, definition_zh="测试", **kw))
+
+        def scalar(sql: str, params: tuple = ()) -> object:
+            row = conn.execute(sql, params).fetchone()
+            return row[0] if row else None
+
+        mastered_fixture = {
+            "review_due": later,
+            "review_count": 4,
+            "review_interval": 40.0,
+        }
+        seed("live_mastered", **mastered_fixture)
+        seed("arch_mastered_a", **mastered_fixture)
+        seed("arch_mastered_b", **mastered_fixture)
+        # 间隔够但次数不够：两套判据在这里给出相反结论，正是 AUDIT-006 的分叉点。
+        seed("weak_count", review_due=later, review_count=2, review_interval=30.0)
+        by_lemma = {e.lemma: e for e in repo.query_entries(now=now)}
+        for lemma in ("arch_mastered_a", "arch_mastered_b"):
+            repo.archive(int(by_lemma[lemma].id), now_dt)
+
+        # 夹具自证：库里确实存在「已掌握但已归档」的词，否则下面的断言会因为
+        # 没有诱饵而永远成立——那正是本轮探针一栽过的坑。
+        check(
+            "（夹具自证）存在已掌握但已归档的词",
+            scalar(
+                "SELECT COUNT(*) FROM entries WHERE archived_at != ''"
+                " AND review_count >= ? AND review_interval >= ?",
+                (rs.MASTERED_MIN_COUNT, rs.MASTERED_MIN_INTERVAL),
+            )
+            == 2,
+        )
+
+        data = rs.summary(conn)
+        counts = repo.state_counts(now)
+        live_mastered = scalar(
+            "SELECT COUNT(*) FROM entries WHERE archived_at = ''"
+            " AND review_count >= ? AND review_interval >= ?",
+            (rs.MASTERED_MIN_COUNT, rs.MASTERED_MIN_INTERVAL),
+        )
+        check(
+            "统计的已掌握数与列表同口径",
+            data["mastered"] == live_mastered == counts.get(STATE_MASTERED),
+            f"统计={data['mastered']} 应为={live_mastered} 列表={counts.get(STATE_MASTERED)}",
+        )
+        check(
+            "统计的已开始复习数不含归档词",
+            data["reviewed"]
+            == scalar(
+                "SELECT COUNT(*) FROM entries WHERE archived_at = '' AND review_count > 0"
+            ),
+            f"统计={data['reviewed']}",
+        )
+        live_avg = scalar(
+            "SELECT AVG(review_interval) FROM entries"
+            " WHERE archived_at = '' AND review_count > 0"
+        )
+        check(
+            "统计的平均间隔不含归档词",
+            abs(data["avg_interval"] - round(float(live_avg or 0.0), 1)) < 0.05,
+            f"统计={data['avg_interval']} 应为={round(float(live_avg or 0.0), 1)}",
+        )
+
+        # AUDIT-006：两套「已掌握」判据合并成一份。判据只有一份的含义是
+        # 「同一个词在统计卡与筛选里得到同一个答案」，所以直接拿两条路径对比。
+        weak = next(e for e in repo.query_entries(now=now) if e.lemma == "weak_count")
+        check(
+            "间隔够、次数不够的词不算已掌握（筛选侧）",
+            not entry_matches_state(weak, STATE_MASTERED, now),
+            f"次数={weak.review_count} 间隔={weak.review_interval}",
+        )
+        check(
+            "已掌握的阈值只有一份定义",
+            getattr(repo_mod, "MASTERED_MIN_COUNT", None) == rs.MASTERED_MIN_COUNT
+            and getattr(repo_mod, "MASTERED_MIN_INTERVAL", None)
+            == rs.MASTERED_MIN_INTERVAL,
+            f"仓储侧={getattr(repo_mod, 'MASTERED_MIN_INTERVAL', '缺失')}",
+        )
+
+        # AUDIT-002：恢复归档后再评分，间隔不能是 0。
+        # 纯函数先单独验一遍，再走仓储的完整往返。
+        check(
+            "sm2 遇到 0 间隔不会算出 0",
+            rv.sm2(2.5, 0.0, 5, rv.REMEMBERED)[1] > 0,
+            str(rv.sm2(2.5, 0.0, 5, rv.REMEMBERED)),
+        )
+        check(
+            "（自证）间隔正常时仍按 ease 乘算",
+            abs(rv.sm2(2.5, 6.0, 5, rv.REMEMBERED)[1] - 15.0) < 0.001,
+            str(rv.sm2(2.5, 6.0, 5, rv.REMEMBERED)),
+        )
+        restored = seed(
+            "restore_me", review_due=later, review_count=3, review_interval=25.0
+        )
+        restored_id = int(restored.id)
+        repo.archive(restored_id, now_dt)
+        check(
+            "（夹具自证）归档后不在复习队列",
+            restored_id not in [int(e.id) for e in repo.due_entries(now)],
+        )
+        repo.unarchive(restored_id, now_dt)
+        repo.apply_review(restored_id, rv.REMEMBERED, now_dt)
+        back = repo.get_by_id(restored_id)
+        check(
+            "恢复归档后的第一次评分给出正间隔",
+            back.review_interval > 0,
+            str(back.review_interval),
+        )
+        check(
+            "恢复归档后不会立刻再到期",
+            back.review_due > now,
+            f"到期={back.review_due} 现在={now}",
+        )
+
+        # AUDIT-005：编辑归档词等于「我要这个词」，那就必须回到复习计划里。
+        # 允许的落点是三种学习状态之一，而不是「哪一档都不命中」。
+        edited = seed(
+            "edit_archived", review_due=later, review_count=2, review_interval=5.0
+        )
+        edited_id = int(edited.id)
+        repo.archive(edited_id, now_dt)
+        fetched = repo.get_by_id(edited_id)
+        fetched.notes = "补一条备注"
+        repo.upsert(fetched)
+        after_edit = repo.get_by_id(edited_id)
+        landed = [
+            name
+            for name in (STATE_DUE, STATE_NEW, STATE_MASTERED)
+            if entry_matches_state(after_edit, name, now)
+        ]
+        check(
+            "编辑归档词后回到某个复习状态（不悬空）",
+            bool(landed) and not after_edit.archived_at,
+            f"命中={landed} 到期={after_edit.review_due!r} 归档={after_edit.archived_at!r}",
+        )
+        check(
+            "编辑归档词后到期时间不是空串",
+            bool(after_edit.review_due),
+            repr(after_edit.review_due),
+        )
+
+        # AUDIT-007：近七日新增柱图画的是「哪天加了几个词」，是过去的事实，
+        # 不该因为后来归档而变少。所以取词条要能「不筛归档」。
+        all_ok = False
+        try:
+            every = repo.entries_added_between("", "", archived=None)
+            alive = repo.entries_added_between("", "")
+            gone = repo.entries_added_between("", "", archived=True)
+            all_ok = len(every) == len(alive) + len(gone) and len(gone) >= 2
+        except TypeError:
+            all_ok = False
+        check("按添加时间取词条可以不筛归档", all_ok)
+    finally:
+        conn.close()
 
 
 def _selftest_leftover_prefixes() -> int:

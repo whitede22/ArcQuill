@@ -43,6 +43,7 @@ def sm2(ease: float, interval: float, count: int, grade: int) -> tuple[float, fl
     - 忘了（FORGOT）：ease 扣 0.3，间隔回到 1 天，次数清零。
     - 模糊（FUZZY）：ease 扣 0.15，间隔回到 1 天，次数不变。
     - 记住了（REMEMBERED）：第一次间隔 1 天、第二次 6 天、之后每次乘 ease，次数 +1。
+      间隔本身为 0（还没有间隔）时按第一次算，不参与乘法。
 
     **只接受这三档**。`EASY` 传进来会落到最后的 `ValueError`，这是刻意的：
     归档不走 SM-2，它不改变间隔，而是把词移出循环。让这里静默算出一个间隔，
@@ -53,7 +54,13 @@ def sm2(ease: float, interval: float, count: int, grade: int) -> tuple[float, fl
     if grade == FUZZY:
         return max(MIN_EASE, ease - 0.15), FIRST_INTERVAL, count
     if grade == REMEMBERED:
-        if count == 0:
+        # 次数够了才乘 ease，前提是手里有一个真的间隔。间隔为 0 时乘出来还是 0，
+        # 而 0 天意味着「现在又到期了」，从此每轮都回来。
+        #
+        # 0 在这里的正确含义是「还没有间隔」，该走重新起步。`Repository.unarchive`
+        # 正是把间隔清零、把次数留下（它要保留「这词以前有多难」），所以恢复过
+        # 归档的词会撞上这条：不清零的话，恢复一次就永久到期。
+        if count == 0 or interval <= 0:
             new_interval = FIRST_INTERVAL
         elif count == 1:
             new_interval = SECOND_INTERVAL

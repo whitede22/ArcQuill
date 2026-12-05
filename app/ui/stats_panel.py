@@ -191,13 +191,19 @@ class StatsPanel(QFrame):
 
         取的是 `entries.created_at` 的日期部分。时间戳定长且高位在前，
         所以按前 10 个字符分组就够了，不必解析成 datetime。
+
+        **含已归档的词。** 这张图画的是「哪天加了几个词」，是过去发生的事；
+        因为今天归档了一个词就把它前天那根柱子削掉一截，等于让历史随现在变化。
+        传 `archived=None` 是「两边都要」，与导出的默认口径不同。
         """
         today = datetime.now().date()
         days = [today - timedelta(days=offset) for offset in range(_CHART_DAYS - 1, -1, -1)]
         counts = {day: 0 for day in days}
         start = f"{days[0].isoformat()} 00:00:00"
         end = f"{days[-1].isoformat()} 23:59:59"
-        for entry in self._repo.entries_added_between(start=start, end=end):
+        for entry in self._repo.entries_added_between(
+            start=start, end=end, archived=None
+        ):
             try:
                 stamp = date.fromisoformat(entry.created_at[:10])
             except ValueError:

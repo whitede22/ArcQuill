@@ -32,6 +32,9 @@ PREFIXES = (
     "arcquill_gui_*",
     "arcquill_shot_*",
     "arcquill_export_*",
+    # `docs/audit/probes/` 里那几个审查探针的沙盒。它们不是测试套件的一部分，
+    # 但会真的在 %TEMP% 下建库，跑完不删，所以要能被这一把扫帚收走。
+    "arc_audit_home*",
     # 下面三个是**事后补登记**的：`selfcheck` 的 7b（标签）/ 7e（撤销）/ 7f（词组）
     # 各自建了一个临时库，而这三行当时都没写。全套检查跑了几十轮，没有任何一条
     # 断言提到它们——`_selftest_leftover_prefixes` 那条自证只验「表确实取自本文件」，

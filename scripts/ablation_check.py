@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+import argparse
 import ast
 import gc
 import glob
@@ -427,6 +428,27 @@ ABLATIONS: list[tuple[str, str, str, str, str]] = [
         "            else now\n",
         "            if (entry.review_due or entry.review_count > 0)\n"
         '            else ""  # 消融：新词不再进入复习计划\n',
+    ),
+    (
+        "A34 恢复归档后重新起步",
+        "恢复归档保留次数但清零间隔；抽走重新起步分支后，该词再次评分仍立即到期",
+        "app/core/review.py",
+        "        if count == 0 or interval <= 0:\n",
+        "        if count == 0:\n",
+    ),
+    (
+        "A35 已掌握统计排除归档词",
+        "归档词已离开学习循环；抽走过滤后，已掌握数字会把它继续算进去",
+        "app/core/review_stats.py",
+        '            " WHERE archived_at = \'\' AND review_count >= ? AND review_interval >= ?",\n',
+        '            " WHERE review_count >= ? AND review_interval >= ?",\n',
+    ),
+    (
+        "A36 编辑归档词恢复复习计划",
+        "编辑归档词会撤销归档；抽走到期时间恢复后，词留在生词本却进不了复习队列",
+        "app/core/repository.py",
+        "               review_due = CASE WHEN archived_at <> '' THEN ? ELSE review_due END\n",
+        "               review_due = CASE WHEN 0 THEN ? ELSE review_due END\n",
     ),
 ]
 
@@ -1452,6 +1474,38 @@ print(f'勾了模糊后背景硬边的最大跳变={d}（越大越清晰，越�
 }
 
 
+PROBES.update({
+    "A34 恢复归档后重新起步": """
+from app.core.review import sm2, REMEMBERED
+print('恢复后首次记住的间隔=' + str(sm2(2.5, 0, 4, REMEMBERED)[1]))
+""",
+    "A35 已掌握统计排除归档词": """
+from datetime import datetime
+from app.core.db import connect, init_db
+from app.core.models import Entry
+from app.core.repository import Repository
+from app.core.review_stats import summary
+conn = connect(':memory:'); init_db(conn); repo = Repository(conn)
+entry = repo.upsert(Entry(lemma='archived', review_count=4, review_interval=40))
+repo.archive(entry.id, datetime.now())
+print('只有归档词时已掌握数=' + str(summary(conn)['mastered']))
+conn.close()
+""",
+    "A36 编辑归档词恢复复习计划": """
+from datetime import datetime
+from app.core.db import connect, init_db
+from app.core.models import Entry
+from app.core.repository import Repository
+conn = connect(':memory:'); init_db(conn); repo = Repository(conn)
+entry = repo.upsert(Entry(lemma='edited')); repo.archive(entry.id, datetime.now())
+entry.notes = 'edited'; repo.upsert(entry)
+row = conn.execute('SELECT archived_at, review_due FROM entries WHERE id=?', (entry.id,)).fetchone()
+print('编辑后在用=' + str(not row['archived_at']) + ' 已排期=' + str(bool(row['review_due'])))
+conn.close()
+""",
+})
+
+
 def item_id(name: str) -> str:
     """取消融条目的编号：`"A2 中文分词检索"` → `"A2"`。
 
@@ -1505,6 +1559,14 @@ _EXTRA_NOTES: dict[str, tuple[str, ...]] = {
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only", action="append", default=[], metavar="A编号",
+                        help="只运行指定编号，可重复；默认运行全部消融项")
+    args = parser.parse_args()
+    known = {item_id(row[0]) for row in ABLATIONS}
+    if set(args.only) - known:
+        parser.error(f"未知消融编号：{sorted(set(args.only) - known)}")
+    selected = [row for row in ABLATIONS if not args.only or item_id(row[0]) in args.only]
     print("=" * 64)
     print("消融实验：逐项抽走功能，看用户与测试能不能察觉")
     print("=" * 64)
@@ -1600,14 +1662,14 @@ def main() -> int:
         return 2
 
     base_probes: dict[str, str] = {}
-    for name in PROBES:
+    for name, *_ in selected:
         base_probes[name] = _probe(PROBES[name])
     print(f"  探测基线已记录 {len(base_probes)} 项")
     print()
 
     rows: list[tuple[str, str, str, str, str]] = []
 
-    for name, why, rel, old, new in ABLATIONS:
+    for name, why, rel, old, new in selected:
         path = ROOT / rel
         raw = path.read_bytes()
         text = raw.decode("utf-8")

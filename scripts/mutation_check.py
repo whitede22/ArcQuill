@@ -206,9 +206,9 @@ MUTATIONS: list[tuple[str, str, str, str, str, str]] = [
     (
         "fallback.py 接口成功时也改写来源",
         "app/providers/fallback.py",
-        "        try:\n            return self.primary.lookup(word)",
-        "        try:\n            _hit = self.primary.lookup(word)\n"
-        "            _hit.source = self.fallback.name\n            return _hit",
+        "            return self.primary.lookup(word)\n",
+        "            _hit = self.primary.lookup(word)\n"
+        "            _hit.source = self.fallback.name\n            return _hit\n",
         "scripts/selfcheck.py",
         "接口成功时不改写来源",
     ),
@@ -411,8 +411,8 @@ MUTATIONS: list[tuple[str, str, str, str, str, str]] = [
         # 并计成「未抓住」，看起来像保护失效，其实只是**锚点过期**。锚点静态校验
         # （唯一命中 + 变异后仍可解析）就是为这一类「工具自己的误报」准备的：
         # 误报比漏报更难查，因为它看着像证据。
-        "from .models import Entry, Phrase, split_tags\n",
-        "from .models import Entry, Phrase, split_tags\n\nimport re as _re\n"
+        "from .models import Entry, Phrase, split_pos, split_tags\n",
+        "from .models import Entry, Phrase, split_pos, split_tags\n\nimport re as _re\n"
         '_CJK_RE = _re.compile(r"[\\u4e00-\\u9fff]+")\n',
         "scripts/selfcheck.py",
         "汉字范围四处消费方共享同一份定义",
@@ -1071,10 +1071,10 @@ MUTATIONS: list[tuple[str, str, str, str, str, str]] = [
         "同义语 chip 等宽",
     ),
     (
-        "widgets.py 底部操作不再靠右收拢（弹簧回到两个按钮中间）",
+        "widgets.py 底部操作不再靠右收拢（缺少前置弹簧）",
         "app/ui/widgets.py",
-        "        row.addStretch(1)\n\n        refresh = QPushButton(\"重新查询\")",
-        "        refresh = QPushButton(\"重新查询\")",
+        "        row.addStretch(1)\n\n        if entry.archived_at:\n",
+        "        if entry.archived_at:\n",
         "scripts/gui_smoke.py",
         "详情区底部操作顺序",
     ),
@@ -1730,12 +1730,14 @@ MUTATIONS: list[tuple[str, str, str, str, str, str]] = [
         "app/ui/main_window.py",
         "        return (\n"
         "            not self._quitting\n"
+        "            and not self._session_dead\n"
         "            and self._tray is not None\n"
         "            and self._tray.isVisible()\n"
         "            and bool(self.config.get(\"tray_enabled\", True))\n"
         "        )\n",
         "        return (\n"
         "            not self._quitting\n"
+        "            and not self._session_dead\n"
         "            and bool(self.config.get(\"tray_enabled\", True))\n"
         "        )\n",
         "scripts/gui_smoke.py",
@@ -1884,8 +1886,8 @@ MUTATIONS: list[tuple[str, str, str, str, str, str]] = [
         # 上看过的那句话是「提交是另一件事」。
         "settings 未勾选记录也照样生成报告",
         "app/ui/settings.py",
-        "        if not self.analytics.isChecked():\n",
-        "        if False:\n",
+        "                and self.analytics.isChecked()\n",
+        "                and True\n",
         "scripts/gui_smoke.py",
         "未勾选记录时拒绝提交报告",
     ),
@@ -1960,6 +1962,62 @@ MUTATIONS: list[tuple[str, str, str, str, str, str]] = [
         "生词本模式查词照常落库",
     ),
 ]
+
+
+MUTATIONS.extend([
+    (
+        "AUDIT-001 已掌握统计重新计入归档词",
+        "app/core/review_stats.py",
+        '            " WHERE archived_at = \'\' AND review_count >= ? AND review_interval >= ?",\n',
+        '            " WHERE review_count >= ? AND review_interval >= ?",\n',
+        "scripts/selfcheck.py", "统计的已掌握数与列表同口径",
+    ),
+    (
+        "AUDIT-002 恢复归档后不再重新起步",
+        "app/core/review.py",
+        "        if count == 0 or interval <= 0:\n",
+        "        if count == 0:\n",
+        "scripts/selfcheck.py", "恢复归档后的第一次评分给出正间隔",
+    ),
+    (
+        "AUDIT-004 连点复习时重新构造会话",
+        "app/ui/main_window.py",
+        "        if self.review is not None:\n"
+        "            self.content.setCurrentWidget(self.review)\n"
+        "            return\n",
+        "",
+        "scripts/gui_smoke.py", "连点复习分段不重复建实例",
+    ),
+    (
+        "AUDIT-005 编辑归档词不恢复到期时间",
+        "app/core/repository.py",
+        "               review_due = CASE WHEN archived_at <> '' THEN ? ELSE review_due END\n",
+        "               review_due = CASE WHEN 0 THEN ? ELSE review_due END\n",
+        "scripts/selfcheck.py", "编辑归档词后到期时间不是空串",
+    ),
+    (
+        "AUDIT-006 已掌握筛选忽略复习次数",
+        "app/core/repository.py",
+        "            int(count) >= MASTERED_MIN_COUNT\n"
+        "            and float(interval) >= MASTERED_MIN_INTERVAL\n",
+        "            float(interval) >= MASTERED_MIN_INTERVAL\n",
+        "scripts/selfcheck.py", "间隔够、次数不够的词不算已掌握（筛选侧）",
+    ),
+    (
+        "AUDIT-007 按添加时间取词不再支持全部归档状态",
+        "app/core/repository.py",
+        "        if archived is not None:\n",
+        "        if True:\n",
+        "scripts/selfcheck.py", "按添加时间取词条可以不筛归档",
+    ),
+    (
+        "AUDIT-008 无输出端点仍要求朗读耗时",
+        "scripts/selfcheck.py",
+        "    if devices <= 0:\n        return True\n",
+        "    if devices <= 0:\n        return False\n",
+        "scripts/selfcheck.py", "（自证）没有输出端点时朗读取证跳过",
+    ),
+])
 
 
 def check_probe_names() -> list[str]:
@@ -2073,6 +2131,21 @@ def _parse_argv(argv: list[str]) -> tuple[list[str], bool]:
         if arg == "--only" and index + 1 < len(argv):
             keys.append(argv[index + 1])
     return keys, full
+
+
+def _mutation_result(returncode: int, output: str, probe: str) -> tuple[bool, bool]:
+    """只把预期断言的失败算作命中；日志里的预期异常不算套件崩溃。"""
+    caught = returncode != 0 and any(
+        probe in line and line.lstrip().startswith(("FAIL ", "✗", "—"))
+        for line in output.splitlines()
+    )
+    crashed = (
+        returncode != 0
+        and not caught
+        and "Traceback (most recent call last)" in output
+        and "项，失败 " not in output
+    )
+    return caught, crashed
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2195,21 +2268,19 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 continue
             out = (res.stdout or "") + (res.stderr or "")
-            hit = [
-                line
-                for line in out.splitlines()
-                if probe in line and ("FAIL" in line or "✗" in line or "—" in line)
-            ]
-            caught = bool(hit) or ("失败 0 项" not in out and probe in out)
-            crashed = "Traceback (most recent call last)" in out
-            if not caught and not crashed:
+            caught, crashed = _mutation_result(res.returncode, out, probe)
+            if not caught:
                 failed.append(label)
-            tag = ("CAUGHT*" if crashed else "CAUGHT") if (caught or crashed) else "MISSED"
-            note = "（代码崩溃，而非断言命中）" if crashed else ""
+            tag = "CAUGHT" if caught else ("CRASH" if crashed else "MISSED")
+            note = "（套件未完成，不能证明预期断言有效）" if crashed else ""
             print(f"[{tag}] {label}{note}")
+            if caught:
+                for line in out.splitlines():
+                    if probe in line and line.lstrip().startswith(("FAIL ", "✗", "—")):
+                        print("    " + line.strip())
             # 默认只打尾部，但**尾部恰好会漏掉判据自己打的 INFO 行**（它在开头），
             # 而排查一条 MISSED 时那往往正是唯一要看的一行。`--full` 打完整输出。
-            if want_full or tag == "MISSED":
+            if want_full or not caught:
                 lines = out.splitlines() if want_full else out.splitlines()[-12:]
                 print(f"    ---- {'完整输出' if want_full else '输出尾部'} ----")
                 for line in lines:
@@ -2234,7 +2305,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  - {label}")
         print("超时说明套件没跑完，既不能算抓住也不能算没抓住。先查它为什么卡住。")
     if failed:
-        print(f"结论：{len(failed)} 项变异未被抓住，这些保护形同虚设：")
+        print(f"结论：{len(failed)} 项变异未命中预期断言，需排查测试或实验本身：")
         for label in failed:
             print(f"  - {label}")
     if unknown or failed:

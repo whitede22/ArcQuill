@@ -1595,7 +1595,16 @@ class MainWindow(QMainWindow):
 
         每次进来都新建实例而不是复用一个：队列是构造时从库里取的，复用会让
         第二次进来看到上一次的队列——用户在别处查了几个词，回头复习却排不上。
+
+        **已经在复习页时不能再建一个。** 顶部分段是互斥按钮组，点已经选中的那颗
+        照样会发 `clicked`，而 `_show_page` 只在「目标页不是复习页」时才拆。少了
+        这一句，连点两下就多出一个会话：新实例盖在上面，旧实例还挂在内容区里，
+        那一轮的成绩永远等不到结算。判据用 `self.review` 而不是 `self._page`，
+        因为页面名在拆之前就已经改了，它不能说明「现在有没有活着的会话」。
         """
+        if self.review is not None:
+            self.content.setCurrentWidget(self.review)
+            return
         self._flush_edits()
         self._review_started = time.monotonic()
         dialog = ReviewDialog(

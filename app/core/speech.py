@@ -390,6 +390,23 @@ class Speaker:
             return 0
         return int((time.time() - started) * 1000)
 
+    def output_devices(self) -> int:
+        """系统上有几个波形音频输出端点。没有返回 0。
+
+        只给自检用，判断「这台机器能不能指望听得见声音」。`waveOutGetNumDevs()`
+        是 winmm 里最简单的一个函数：不打开设备、不改状态，只报数量。CI 的
+        虚拟机上它返回 0，而那正是「SAPI 对象建得出来、`Speak` 返回成功、
+        `WaitUntilDone` 立刻返回 0，一个音都没有」的那种机器。没有这个数，
+        自检只能把「环境没有端点」和「虚表索引又错了」判成同一件事，而两者
+        的处理方式相反。
+        """
+        if sys.platform != "win32":
+            return 0
+        try:
+            return int(ctypes.windll.winmm.waveOutGetNumDevs())
+        except (OSError, AttributeError):
+            return 0
+
     def shutdown(self) -> None:
         """释放 COM 对象。只在退出时调用，重复调用安全。"""
         self._release_pending()

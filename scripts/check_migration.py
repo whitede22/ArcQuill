@@ -23,7 +23,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
+PY = sys.executable
 
 
 def make_db(path: Path, *, broken: bool = False) -> None:
@@ -61,6 +61,7 @@ def run_case(
     *,
     expect_migrated: bool,
     expect_db: bool = True,
+    expect_error: bool = False,
 ) -> bool:
     home = Path(tempfile.mkdtemp(prefix="arcquill_mig_"))
     try:
@@ -77,9 +78,12 @@ def run_case(
             "print('db', config.DB_PATH.exists())\n"
             "print('old', (config.APP_DIR.parent / '.quill').exists())\n"
             "print('mark', config.MIGRATION_MARK.exists())\n"
+            "print('error', config.MIGRATION_ERROR or '<空>')\n"
         )
         out = subprocess.run(
-            [PY, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120
+            [PY, "-X", "utf8", "-c", code],
+            cwd=ROOT, env=env, capture_output=True, text=True,
+            encoding="utf-8", timeout=120,
         )
         lines = dict(
             line.split(" ", 1) for line in out.stdout.strip().splitlines() if " " in line
@@ -92,9 +96,14 @@ def run_case(
         ok = ok and old_left
         # 只有迁移真正成功过才该有留痕：失败时写一行「从哪搬」只会误导。
         ok = ok and mark == expect_migrated
+        # 失败必须说出原因，而且「没得迁」不能冒充「迁失败」。后者是 v1.8.0 的
+        # 实际表现：迁移失败时不留日志、不告诉用户，界面上只是一个空生词本。
+        error_text = lines.get("error", "<空>")
+        ok = ok and (error_text != "<空>") == expect_error
         print(
             f"{'OK ' if ok else 'BAD'} {label}: migrated={migrated} "
-            f"db={lines.get('db')} 旧目录还在={old_left} 留痕={mark}"
+            f"db={lines.get('db')} 旧目录还在={old_left} 留痕={mark} "
+            f"失败原因={error_text[:60]}"
         )
         if not ok:
             print("   stderr:", out.stderr.strip()[-300:])
@@ -123,10 +132,20 @@ def case_truncated(home: Path) -> None:
 def main() -> int:
     results = [
         run_case("正常库迁走，旧目录保留", case_normal, expect_migrated=True),
-        run_case("库坏了不迁移、不删旧目录", case_broken, expect_migrated=False, expect_db=False),
+        run_case(
+            "库坏了不迁移、不删旧目录",
+            case_broken,
+            expect_migrated=False,
+            expect_db=False,
+            expect_error=True,
+        ),
         run_case("只有配置也能迁", case_config_only, expect_migrated=True, expect_db=False),
         run_case(
-            "页级损坏同样拦下", case_truncated, expect_migrated=False, expect_db=False
+            "页级损坏同样拦下",
+            case_truncated,
+            expect_migrated=False,
+            expect_db=False,
+            expect_error=True,
         ),
     ]
     return 0 if all(results) else 1
