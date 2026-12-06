@@ -140,6 +140,11 @@ def main() -> int:
         print(f"未找到产物：{exe}")
         return 1
 
+    from app.core.self_update import create_manifest
+    from app.version import APP_VERSION
+
+    create_manifest(target, APP_VERSION)
+
     print(f"\n构建完成：{target}")
     print(f"目录体积：{directory_size(target):.1f} MB")
     print(f"可执行文件：{exe}")

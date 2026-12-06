@@ -123,6 +123,7 @@ DEFAULT_CONFIG: dict = {
     # GitHub Release 页面的读取（见 core/update.py 的说明）。关掉之后
     # 完全不联网，设置页里那个「检查更新」按钮也会跟着隐藏。
     "check_updates": True,
+    "skip_update_version": "",
     # 上一次导出成功的时间，'YYYY-MM-DD HH:MM:SS'，空串表示从没导出过。
     # 「自上次导出以来」这一档直接拿它与 `created_at` 做字典序比较，所以
     # 它的格式必须与库里一致，由 `_coerce_timestamp` 把住。
@@ -422,6 +423,7 @@ _COERCERS: dict = {
     "analytics_schema_version": _coerce_int,
     "report_name": _coerce_text,
     "check_updates": _coerce_bool,
+    "skip_update_version": _coerce_version,
     "last_export_at": _coerce_timestamp,
     "last_seen_version": _coerce_version,
     "skip_update_note": _coerce_bool,

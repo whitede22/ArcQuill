@@ -219,8 +219,16 @@ class SettingsDialog(QDialog):
         self.check_updates.setChecked(bool(config.get("check_updates", True)))
         self.check_updates.setToolTip(
             "只向 GitHub 的公开接口读一次「最新版本号」。\n"
-            "不发送任何使用数据、不发送设备信息，关掉之后程序完全不联网（除非你查词）。"
+            "不发送使用数据或设备信息。关闭后不自动检查；仍可点击下方按钮手动检查和下载。"
         )
+        self.check_updates_now = QPushButton("立即检查更新")
+        self.check_updates_now.clicked.connect(self._check_updates_now)
+
+    def _check_updates_now(self) -> None:
+        parent = self.parentWidget()
+        if parent is not None and hasattr(parent, "_check_updates_manual"):
+            self.reject()
+            parent._check_updates_manual()
 
     def _build_analytics(self, config: dict) -> None:
         """使用统计的开关与四个次要入口。
@@ -449,6 +457,7 @@ class SettingsDialog(QDialog):
         left.addWidget(self.fallback)
         left.addWidget(self.tray)
         left.addWidget(self.check_updates)
+        left.addWidget(self.check_updates_now)
         left.addStretch(1)
 
         right = QVBoxLayout()

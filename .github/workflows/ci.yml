@@ -53,6 +53,9 @@ jobs:
       - name: 旧数据目录迁移
         run: python scripts/check_migration.py
 
+      - name: 自动更新事务与下载校验
+        run: python scripts/update_check.py
+
       - name: 界面冒烟
         env:
           QT_QPA_PLATFORM: offscreen

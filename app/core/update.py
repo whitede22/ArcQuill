@@ -2,8 +2,8 @@
 
 ## 边界
 
-这个模块只做一件事：问 GitHub「最新一个 Release 是哪个版本」，把版本号与下载页
-带回来。它**不上报任何东西**——不带设备标识、不带使用数据、不带安装路径，
+这个模块向 GitHub 读取最新正式版、更新说明与完整包的下载地址、体积和摘要。
+它**不上报任何东西**——不带设备标识、不带使用数据、不带安装路径，
 请求体为空，查询串为空，只有一个 `User-Agent`（GitHub 的 API 强制要求，否则直接
 403）。这也是为什么它默认开着不算隐私问题：这是一次纯粹的下行读取。
 
@@ -40,6 +40,18 @@ CHECK_TIMEOUT = 6.0
 _NUMBER_RE = re.compile(r"\d+")
 
 
+def proxy_options() -> dict:
+    """Use environment proxies or the Windows Internet Settings proxy."""
+    from urllib.request import getproxies
+
+    proxy = getproxies().get("https")
+    if not proxy:
+        return {}
+    if "://" not in proxy:
+        proxy = "http://" + proxy
+    return {"proxy": proxy}
+
+
 def parse_version(text: str) -> tuple[int, ...]:
     """把 `v1.5.0` / `1.5.0` / `release-1.5.0` 拆成 `(1, 5, 0)`。
 
@@ -67,16 +79,21 @@ class ReleaseInfo:
     version: str
     url: str
     name: str = ""
+    notes: str = ""
+    asset_url: str = ""
+    size: int = 0
+    sha256: str = ""
 
     def display(self) -> str:
         """状态栏那一行的文字。版本号带 v，与 Release 页面的写法一致。"""
         return f"有新版本 v{self.version.lstrip('vV')}"
 
 
-def check(timeout: float = CHECK_TIMEOUT) -> ReleaseInfo | None:
-    """问一次 GitHub。**没有新版本、或者任何失败，都返回 None。**
+def check(timeout: float = CHECK_TIMEOUT, *, strict: bool = False,
+          include_current: bool = False) -> ReleaseInfo | None:
+    """默认静默检查新版；strict 用于主动检查，include_current 用于显示当前状态。
 
-    不抛异常是刻意的：调用方在后台线程里跑它，抛出来的异常会走 worker 的
+    默认不抛异常是刻意的：调用方在后台线程里跑它，抛出来的异常会走 worker 的
     失败回调，而那条回调会弹窗——为一次用户没主动要求的检查弹窗，是打扰。
     """
     import httpx
@@ -87,21 +104,43 @@ def check(timeout: float = CHECK_TIMEOUT) -> ReleaseInfo | None:
         "Accept": "application/vnd.github+json",
     }
     try:
-        with httpx.Client(timeout=timeout) as client:
+        with httpx.Client(timeout=timeout, **proxy_options()) as client:
             resp = client.get(RELEASES_API, headers=headers)
             if resp.status_code != 200:
+                if strict:
+                    raise RuntimeError(f"更新服务返回 {resp.status_code}，请稍后重试")
                 return None
             data = resp.json()
-    except Exception:  # noqa: BLE001 - 网络、解析、超时一律当作「这次没查成」
+    except Exception:  # noqa: BLE001 - 启动检查静默，主动检查显示错误
+        if strict:
+            raise
         return None
 
     if not isinstance(data, dict):
+        if strict:
+            raise ValueError("更新服务返回的版本信息无效")
         return None
     tag = str(data.get("tag_name") or "").strip()
-    if not tag or not is_newer(tag):
+    if not tag or not re.fullmatch(r"v?\d+\.\d+\.\d+", tag):
+        if strict:
+            raise ValueError("更新服务返回的版本号无效")
         return None
+    if not include_current and not is_newer(tag):
+        return None
+    version = tag.lstrip("vV")
+    asset_name = f"ArcQuill-v{version}-win64.zip"
+    assets = data.get("assets") or []
+    if not isinstance(assets, list):
+        assets = []
+    asset = next((a for a in assets if isinstance(a, dict) and a.get("name") == asset_name), {})
+    digest = str(asset.get("digest") or "")
+    size = asset.get("size")
     return ReleaseInfo(
-        version=tag.lstrip("vV"),
+        version=version,
         url=str(data.get("html_url") or REPO_URL),
         name=str(data.get("name") or ""),
+        notes=str(data.get("body") or ""),
+        asset_url=str(asset.get("browser_download_url") or ""),
+        size=size if isinstance(size, int) and not isinstance(size, bool) else 0,
+        sha256=digest.removeprefix("sha256:") if digest.startswith("sha256:") else "",
     )

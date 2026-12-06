@@ -747,8 +747,34 @@ def run_selfcheck() -> int:
 
 
 def main() -> int:
+    # Updater mode must run before importing Qt or opening any user data.
+    if (getattr(sys, "frozen", False) and len(sys.argv) == 1
+            and Path(sys.executable).name == "ArcQuillUpdater.exe"):
+        from app.core.self_update import updater_main
+
+        return updater_main(Path(sys.executable).parent.parent)
+    if len(sys.argv) == 3 and sys.argv[1] == "--apply-update":
+        from app.core.self_update import updater_main
+
+        return updater_main(Path(sys.argv[2]))
+    if len(sys.argv) == 3 and sys.argv[1] == "--update-probe":
+        from app.version import APP_VERSION
+        from PySide6.QtWidgets import QApplication
+        from app.ui.main_window import MainWindow  # noqa: F401
+        from app.core.speech import Speaker  # noqa: F401
+
+        if sys.argv[2] != APP_VERSION:
+            return 2
+        application = QApplication([])
+        return 0 if application is not None else 3
     if "--selfcheck" in sys.argv:
         return run_selfcheck()
+
+    if getattr(sys, "frozen", False):
+        from app.core.self_update import recover_interrupted
+
+        if recover_interrupted(Path(sys.executable).parent):
+            return 0
 
     from app.main import main as gui_main
 
