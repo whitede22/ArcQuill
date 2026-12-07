@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.models import Entry, Phrase, join_tags
+from ..core.wordbooks import BOOK_LABELS, wordbooks
 from ..providers.base import provided_fields, source_badge
 from ..providers.prompts import PROMPT_VERSION
 
@@ -94,6 +95,8 @@ class EntryDetail(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._entry: Entry | None = None
+        self._exam_badges = []
+        self._exam_membership = None
         self._note_edit: QPlainTextEdit | None = None
         self._tag_edit: QLineEdit | None = None
         self._warn_label: QLabel | None = None
@@ -154,6 +157,8 @@ class EntryDetail(QWidget):
 
     def _render_placeholder(self, tip_text: str = "") -> None:
         self._entry = None
+        self._exam_badges = []
+        self._exam_membership = None
         self._note_edit = None
         self._tag_edit = None
         self._warn_label = None
@@ -697,6 +702,26 @@ class EntryDetail(QWidget):
             row.addWidget(source)
             # 持引用供自检读取：兜底产出的词条必须看得出「不是接口给的」
             self._source_label = source
+        self._exam_membership = wordbooks().membership(entry.lemma)
+        badges = QHBoxLayout()
+        badges.setSpacing(8)
+        self._exam_badges = []
+        for book in self._exam_membership.books:
+            badge = QLabel(BOOK_LABELS[book] + {"cet4": " CET-4", "cet6": " CET-6", "kaoyan": ""}[book])
+            badge.setObjectName("examBadge")
+            detail = "来源：ECDICT 1.0.28 内置考试词表"
+            if self._exam_membership.inflected:
+                detail += f"\n按原形 {self._exam_membership.headword} 匹配"
+            badge.setToolTip(detail)
+            badges.addWidget(badge)
+            self._exam_badges.append(badge)
+        if not self._exam_membership.books:
+            note = QLabel("未命中内置词表" if wordbooks().available else "词书资源不可用")
+            note.setObjectName("wordbookHint")
+            note.setToolTip("基于 ECDICT 标签整理；未命中不代表不在四六级或考研范围内。")
+            badges.addWidget(note)
+        badges.addStretch(1)
+        header.addLayout(badges)
         return header
 
     def _equalize_chips(self, rows: list[QHBoxLayout]) -> None:

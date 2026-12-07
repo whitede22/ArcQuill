@@ -42,7 +42,7 @@ from ..core import review
 from ..core.log import get_logger, log_exception
 from ..core.models import Entry
 from ..core.repository import Repository
-from .theme import stylesheet
+from .typography import stylesheet
 
 # 三档评分按钮 + 一颗归档。顺序即 FORGOT / FUZZY / REMEMBERED / EASY，
 # 但最后一颗的点击走的是另一条路径（见 `_grade`）。

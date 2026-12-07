@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import atomic
+from .font_meta import normalize_english_font
 
 # 主题与档位的名义表从 `theme_meta` 取，不从 `ui.theme` 取。配置属于数据层，
 # 数据层 import 界面包是方向反了：本模块被自检、报告生成这类无界面代码共用，
@@ -99,6 +100,7 @@ DEFAULT_CONFIG: dict = {
     # 界面主题。合法值只有 theme.THEMES 的那一份定义，写在这里再抄一遍的话，
     # 将来加主题必然漏改一处。
     "theme": THEME_DEFAULT,
+    "english_font": "",
     # 教程 / 欢迎页的版本号。主窗口拿它跟 onboarding.CURRENT_ONBOARD_VERSION
     # 比，配置值更小就弹出欢迎页并写回新版本。用版本号而不是 bool 的「看过没有」：
     # 教程大改后递增，老用户也能看到新版。
@@ -417,6 +419,7 @@ _COERCERS: dict = {
     "background_veil": _coerce_veil,
     "background_recent": _coerce_recent,
     "theme": _coerce_theme,
+    "english_font": normalize_english_font,
     "onboard_version": _coerce_int,
     "analytics_enabled": _coerce_bool,
     "analytics_consent_decided": _coerce_bool,

@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .theme import stylesheet
+from .typography import stylesheet
 
 _TITLE = "帮助我们改进 ArcQuill"
 

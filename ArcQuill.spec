@@ -162,6 +162,8 @@ a = Analysis(
         ("assets/arcquill_wordmark_light.png", "assets"),
         ("assets/arcquill_wordmark_dark.png", "assets"),
         ("assets/offline_dict.db", "assets"),
+        ("assets/exam_wordbooks.json", "assets"),
+        ("assets/wordbooks-NOTICE.txt", "assets"),
     ],
     hiddenimports=[],
     hookspath=[],

@@ -36,7 +36,7 @@ from .core.repository import Repository
 from .providers import build_provider
 from .security.keystore import load_api_key
 from .ui.main_window import MainWindow
-from .ui.theme import stylesheet
+from .ui.typography import set_english_font, stylesheet
 
 LOCK_PATH = APP_DIR / "arcquill.lock"
 
@@ -203,6 +203,7 @@ def main() -> int:
     # 日志在哪，没有 QApplication 就只剩一行写进文件的记录。
     install_excepthook()
     app.setApplicationName(APP_NAME)
+    set_english_font(config.get("english_font"))
     app.setStyleSheet(stylesheet(config.get("theme")))
 
     icon_file = icon_path()

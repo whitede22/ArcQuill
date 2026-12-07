@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import re
+from ..font_meta import normalize_english_font
 
 # 名义表从 `app/theme_meta.py` 取，方向是 ui 依赖它，不是反过来。这些名字仍然
 # 在本模块导出，`selfcheck`、`gui_smoke` 与界面代码沿用 `theme.THEME_DEFAULT`
@@ -859,6 +860,18 @@ QListWidget#settingsNavigation::item:selected { background: $accent_soft; color:
 QWidget#settingsPage { background: $surface; }
 QLabel#settingsPageTitle { font-size: 19px; font-weight: 600; color: $text; }
 
+QLabel#examBadge { color: $accent; background: $accent_soft; border-radius: $radius_control; padding: 4px 9px; font-size: 11px; }
+QLabel#wordbookHint { color: $text2; font-size: 11px; }
+QListWidget#wordbookList { background: $surface; border: 1px solid $border; }
+QListWidget#wordbookList::item { padding: 11px 16px; font-family: "Georgia"; font-size: 17px; }
+QListWidget#wordbookList::item:selected { color: $accent; background: $accent_soft; }
+QLabel#fontPreview { font-family: "Georgia"; font-size: 21px; color: $text; padding: 14px; background: $track; border-radius: $radius_control; }
+QFrame#welcomeHero { background: $accent_soft; border: none; border-radius: $radius_container; }
+QLabel#welcomeHeadline { font-family: "Georgia"; color: $text; font-size: 27px; }
+QLabel#welcomeStory { color: $text2; font-size: 14px; }
+QLabel#welcomeKicker { color: $accent; font-size: 11px; }
+QFrame#welcomeFeature { background: $surface; border: 1px solid $border; border-radius: $radius_container; }
+
 """)
 
 # 模板里所有 `$name` 的白名单。`stylesheet()` 用它取值，selfcheck 用它验「每套
@@ -999,10 +1012,14 @@ def _veil_rules(pal: dict[str, object]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def stylesheet(theme_id: object = THEME_DEFAULT) -> str:
+def stylesheet(theme_id: object = THEME_DEFAULT, english_font: object = "") -> str:
     """把模板里的 `$name` 全部换成该套主题的颜色，再拼上生成的半透明规则。"""
     pal = palette(theme_id)
     out = _QSS.template
+    family = normalize_english_font(english_font)
+    if family:
+        out = re.sub(r'font-family:\s*[^;]+;',
+                     lambda _m: f'font-family: "{family}", "Microsoft YaHei UI", "Segoe UI";', out)
     # 用正则替换，而不是 `str.replace`：`text2` / `text3` / `text2_strong` 这些
     # 键都**以 `text` 开头**，按 `_TEMPLATE_KEYS` 的顺序 `replace("$text", ...)`
     # 会先把 `$text2` 里的 `$text` 换成 `#1F1F1E`，留下一个 `#1F1F1E2` 这样的

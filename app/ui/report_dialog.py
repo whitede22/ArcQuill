@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import report
-from .theme import stylesheet
+from .typography import stylesheet
 
 
 class ReportDialog(QDialog):

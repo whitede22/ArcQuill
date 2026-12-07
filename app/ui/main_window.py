@@ -98,7 +98,8 @@ from .refresh_dialog import RefreshDialog
 from .review_dialog import ReviewDialog
 from .settings import SettingsDialog
 from .stats_panel import StatsPanel
-from .theme import BG_VEIL_DEFAULT, palette, stylesheet, theme_id_of, veil_level
+from .theme import BG_VEIL_DEFAULT, palette, theme_id_of, veil_level
+from .typography import set_english_font, stylesheet
 from .widgets import EntryCard, EntryDetail
 from .workers import submit
 
@@ -135,23 +136,8 @@ _BRAND_HEIGHT = 35
 
 
 def _brand_pixmap(theme_id: str) -> QPixmap | None:
-    """按主题深浅取横版字标；素材缺失时返回 `None`。
-
-    两套素材各管一半：深色图形配浅色主题，白色图形配深色主题。只留一套的话，
-    字标会在另一半主题下变成一块看不见的东西，而那个位置空着时，用户只会以为
-    界面少画了什么，不会想到是配色问题。
-    """
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
-    name = (
-        "arcquill_wordmark_dark.png"
-        if palette(theme_id).get("dark")
-        else "arcquill_wordmark_light.png"
-    )
-    pixmap = QPixmap(str(base / "assets" / name))
-    if pixmap.isNull() or pixmap.height() <= 0:
-        return None
-    pixmap.setDevicePixelRatio(pixmap.height() / _BRAND_HEIGHT)
-    return pixmap
+    from .branding import brand_pixmap
+    return brand_pixmap(theme_id, _BRAND_HEIGHT)
 
 # 左栏在看哪个集合。**只在这一处定义**：列表、搜索、排序、删除、撤销、导出
 # 全都按它分派。各处各写一次字符串判断的话，漏掉的那一处会安静地按另一个
@@ -418,6 +404,7 @@ class MainWindow(QMainWindow):
         # 更省事的一键导入路径
         self.setAcceptDrops(True)
 
+        set_english_font(self.config.get("english_font"))
         self._build_ui()
         # 主题先于背景：两者都会 repolish，但背景图那条还要读样式表里生成的
         # 半透明规则，样式表换了就必须在它之后重算一次。
@@ -886,6 +873,8 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if app is not None:
             app.setStyleSheet(stylesheet(resolved))
+        if getattr(self, "review", None) is not None:
+            self.review.setStyleSheet(stylesheet(resolved))
         # 字标是按主题深浅选素材的，不跟着换就会在深色主题下留一块浅色图形。
         self._refresh_brand()
         # setStyleSheet 会让 Qt 重算样式，但「重算样式」与「重画像素」是两件事；
@@ -1219,6 +1208,13 @@ class MainWindow(QMainWindow):
             menu.addAction(button.text(), button.click)
         more.setMenu(menu)
         query.addWidget(more)
+
+    def _open_wordbooks(self) -> None:
+        from .wordbook_dialog import WordbookDialog
+        dialog = WordbookDialog(self._theme, self)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.selected_word:
+            self._focus_lookup()
+            self._lookup_word(dialog.selected_word, context="")
 
     def _focus_filter(self) -> None:
         self.btn_page_words.click()

@@ -25,10 +25,15 @@ def build_shell(window, root: QVBoxLayout) -> None:
     lookup.setMinimumHeight(44)
     lookup.clicked.connect(window._focus_lookup)
     nav.addWidget(lookup)
+    window.btn_wordbooks = QPushButton("词书")
+    window.btn_wordbooks.setObjectName("navigationLookup")
+    window.btn_wordbooks.setMinimumHeight(44)
+    window.btn_wordbooks.clicked.connect(window._open_wordbooks)
+    nav.addWidget(window.btn_wordbooks)
     nav.addWidget(window._build_page_bar())
     window._navigation_buttons = [(lookup, "lookup"), (window.btn_page_words, "words"),
                                   (window.btn_page_review, "review"), (window.btn_page_stats, "stats"),
-                                  (window.btn_settings, "settings")]
+                                  (window.btn_settings, "settings"), (window.btn_wordbooks, "words")]
     refresh_navigation_icons(window)
     nav.addStretch(1)
     nav.addWidget(window.btn_settings)

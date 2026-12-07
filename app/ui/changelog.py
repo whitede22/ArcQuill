@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.changelog import RELEASES, Release
-from .theme import stylesheet
+from .typography import stylesheet
 from .widgets import with_accent_bar
 
 

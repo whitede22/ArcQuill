@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPixmap
+from PySide6.QtGui import QFontDatabase, QColor, QDesktopServices, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -28,12 +28,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..font_meta import normalize_english_font
 from ..config import KEY_PATH, check_config, load_config, save_config
 from ..core import analytics, report
 from ..providers import offline_dict_status, resolve_offline_dict
 from ..providers.openai_compat import OpenAICompatProvider
 from ..security.keystore import IS_WINDOWS, save_api_key
 from .background import BackgroundRenderer
+from .typography import english_font, set_english_font, stylesheet
 from .consent import ConsentDialog
 from .hotkey import HOTKEY_TEXT
 from .hotkey import available as hotkey_available
@@ -134,6 +136,7 @@ class SettingsDialog(QDialog):
         # 方式也不会坏。
         self._on_theme_preview = on_theme_preview
         self._theme_original = theme_id_of(config.get("theme"))
+        self._font_original = normalize_english_font(config.get("english_font", english_font()))
 
     def _build_provider_fields(self, config: dict, api_key: str) -> None:
         """接入方式、地址、模型名、密钥与「测试连接」。"""
@@ -521,6 +524,8 @@ class SettingsDialog(QDialog):
         appearance = page("外观", "安静的底色，清楚的内容")
         appearance.addWidget(self._section_label("界面主题"))
         appearance.addWidget(self._theme_row)
+        appearance.addWidget(self._section_label("英文字体"))
+        appearance.addWidget(self._build_font_picker())
         appearance.addWidget(self._section_label("窗口背景"))
         appearance.addWidget(self._background)
         appearance.addStretch(1)
@@ -701,6 +706,44 @@ class SettingsDialog(QDialog):
         painter.end()
         return QIcon(pixmap)
 
+    def _build_font_picker(self) -> QWidget:
+        holder = QWidget()
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        self.english_font_picker = QComboBox()
+        self.english_font_picker.addItem("沿用当前设计", "")
+        latin = set(QFontDatabase.families(QFontDatabase.WritingSystem.Latin))
+        cjk = set(QFontDatabase.families(QFontDatabase.WritingSystem.SimplifiedChinese))
+        families = sorted(latin - cjk, key=str.casefold)
+        for name in families:
+            self.english_font_picker.addItem(name, name)
+        current = self._font_original
+        index = self.english_font_picker.findData(current)
+        if current and index < 0:
+            self.english_font_picker.addItem(current + "（当前字体）", current)
+            index = self.english_font_picker.count() - 1
+        self.english_font_picker.setCurrentIndex(max(0, index))
+        layout.addWidget(self.english_font_picker)
+        sample = QLabel("Serendipity · A little word, a wider world.")
+        sample.setObjectName("fontPreview")
+        sample.setWordWrap(True)
+        layout.addWidget(sample)
+        note = QLabel("应用于英文词头、释义、例句及界面文字。即时预览，保存后保留，取消则恢复。")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.english_font_picker.currentIndexChanged.connect(self._on_font_changed)
+        return holder
+
+    def _on_font_changed(self) -> None:
+        set_english_font(self.english_font_picker.currentData())
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(stylesheet(self._current_theme()))
+        if self._on_theme_preview is not None:
+            self._on_theme_preview(self.theme.currentData())
+
     def _on_theme_changed(self) -> None:
         # 预览条的蒙版底色取自主题，换主题必须跟着重画，否则它演示的还是旧底色。
         self._refresh_bg_preview()
@@ -714,8 +757,13 @@ class SettingsDialog(QDialog):
         试的那套上，而配置里存的仍是原来那套——重启又变回去。这种「看到的和存的
         不一致」是这套界面里最不该出现的东西，比多做一次重绘贵得多。
         """
+        set_english_font(self._font_original)
         if self._on_theme_preview is not None:
             self._on_theme_preview(self._theme_original)
+        else:
+            app = QApplication.instance()
+            if app is not None:
+                app.setStyleSheet(stylesheet(self._theme_original))
         super().reject()
 
     def _show_tutorial(self) -> None:
@@ -723,7 +771,7 @@ class SettingsDialog(QDialog):
         from .onboarding import OnboardingDialog
 
         OnboardingDialog(
-            self._theme_original, parent=self, start_at_tutorial=True
+            self._current_theme(), parent=self, start_at_tutorial=True
         ).exec()
 
     def _build_background_row(self, config: dict) -> QWidget:
@@ -1025,6 +1073,7 @@ class SettingsDialog(QDialog):
 
     def _on_save(self) -> None:
         self._config["theme"] = self.theme.currentData() or THEME_DEFAULT
+        self._config["english_font"] = self.english_font_picker.currentData() or ""
         self._config["provider"] = self.mode.currentData()
         self._config["base_url"] = self.base_url.text().strip()
         self._config["model"] = self.model.text().strip()

@@ -69,6 +69,11 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python scripts/ui_layout_check.py
 
+      - name: 词书、字体与欢迎页
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python scripts/study_features_check.py
+
       - name: 失败时留档
         if: failure()
         uses: actions/upload-artifact@v4
