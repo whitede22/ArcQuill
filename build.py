@@ -102,6 +102,10 @@ def ensure_assets() -> None:
         print(f"缺少离线词库 assets/{dict_name}，无法打包。")
         print(f"先运行：{sys.executable} scripts/fetch_dict.py")
         raise SystemExit(1)
+    for name in ("exam_wordbooks.json", "wordbooks-NOTICE.txt"):
+        if not (ROOT / "assets" / name).is_file():
+            print(f"缺少词书资源 assets/{name}，无法打包。")
+            raise SystemExit(1)
 
 
 def main() -> int:

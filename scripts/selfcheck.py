@@ -2636,12 +2636,12 @@ def main() -> int:
         )
         # 区间断言：扫描范围只覆盖本仓源码。比这少说明漏扫（有源码没被这条规矩
         # 覆盖），比这多得多说明扫进了 .venv —— 两种都算这条检查本身不成立。
-        # 上界 80 是给「本仓还会继续加文件」留的余量：判据要拦的是扫错目录
+        # 上界 120 为词书、字体等新增模块预留余量：判据要拦的是扫错目录
         # （.venv 那边是四位数），不是精确计数，写死成当前文件数只会让人每次
         # 加一个模块都要来改一次测试。
         check(
             "汉字字面量扫描范围恰为本仓源码（不多不少）",
-            30 <= len(_own_src) <= 80,
+            30 <= len(_own_src) <= 120,
             f"扫到 {len(_own_src)} 个 .py",
         )
         _forms = _o.execute("SELECT COUNT(*) FROM forms").fetchone()[0]
@@ -4833,7 +4833,8 @@ def main() -> int:
     # 每条目标每档一条。12 = 面板 / 列表 / 状态栏 / 裸按钮 / 计数 / 待复习 /
     # 重查 / 页面分段（选中与未选中）/ 统计卡 / 集合切换（选中与未选中）。
     # 表里加一条就要改这个数——它存在的意义就是「有人动过这张表」时提醒一句。
-    _per_level = 12
+    # Four desktop surfaces: navigation, heading, query strip, and vocabulary pane.
+    _per_level = 16
     check(
         "有背景时主要的面半透明，且每个档位各有一条规则（图片才透得上来）",
         len(_bg_surfaces) == _per_level * len(_levels)

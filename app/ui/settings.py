@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPixmap
+from PySide6.QtGui import QFontDatabase, QColor, QDesktopServices, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -19,18 +19,23 @@ from PySide6.QtWidgets import (
     QLabel,
     QLayout,
     QLineEdit,
+    QListWidget,
+    QScrollArea,
+    QStackedWidget,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
+from ..font_meta import normalize_english_font
 from ..config import KEY_PATH, check_config, load_config, save_config
 from ..core import analytics, report
 from ..providers import offline_dict_status, resolve_offline_dict
 from ..providers.openai_compat import OpenAICompatProvider
 from ..security.keystore import IS_WINDOWS, save_api_key
 from .background import BackgroundRenderer
+from .typography import english_font, set_english_font, stylesheet
 from .consent import ConsentDialog
 from .hotkey import HOTKEY_TEXT
 from .hotkey import available as hotkey_available
@@ -85,7 +90,7 @@ class SettingsDialog(QDialog):
         # 双栏之后宽度换成了高度：880 宽在 125% 缩放的 1080p 下仍有余量，
         # 630 高对得上内容的实际需求，也不再让布局去压缩任何一行。
         self.setMinimumSize(760, 560)
-        self.resize(880, 630)
+        self.resize(1020, 740)
         self._config = dict(config)
         self._init_callbacks(on_theme_preview, on_restore, on_rebuild_index, config)
         # 提交在后台线程跑，期间禁用按钮，避免连点发出多封邮件。
@@ -131,6 +136,7 @@ class SettingsDialog(QDialog):
         # 方式也不会坏。
         self._on_theme_preview = on_theme_preview
         self._theme_original = theme_id_of(config.get("theme"))
+        self._font_original = normalize_english_font(config.get("english_font", english_font()))
 
     def _build_provider_fields(self, config: dict, api_key: str) -> None:
         """接入方式、地址、模型名、密钥与「测试连接」。"""
@@ -177,7 +183,7 @@ class SettingsDialog(QDialog):
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         form.setSpacing(10)
-        form.addRow("界面主题", self._build_theme_row(config))
+        self._theme_row = self._build_theme_row(config)
         form.addRow("接入方式", self.mode)
         form.addRow("接口地址", self.base_url)
         form.addRow("模型名称", self.model)
@@ -463,39 +469,103 @@ class SettingsDialog(QDialog):
         「看起来什么样、词库在哪」。单列排下来要 990 高，超过不少笔记本的
         可用高度，而两栏各自都在 320 上下。
         """
-        hint = QLabel(
-            "任何兼容 OpenAI 协议的服务都能接入：OpenAI、DeepSeek、Moonshot、"
-            "通义、智谱，或本机的 Ollama / vLLM 等。\n"
-            "地址填到版本号为止（如 https://api.deepseek.com/v1），"
-            "程序会自动补全 /chat/completions。\n"
-            "具体地址与模型名以你所选服务商的文档为准。"
-        )
+        self.setObjectName("categorizedSettings")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 25, 28, 20)
+        layout.setSpacing(18)
+        title = QLabel("设置")
+        title.setObjectName("workspaceTitle")
+        layout.addWidget(title)
+        subtitle = QLabel("把 ArcQuill 调整成你习惯的样子")
+        subtitle.setObjectName("workspaceSubtitle")
+        layout.addWidget(subtitle)
+        columns = QHBoxLayout()
+        columns.setSpacing(28)
+        self.category_nav = QListWidget()
+        self.category_nav.setObjectName("settingsNavigation")
+        self.category_nav.setFixedWidth(155)
+        self.category_stack = QStackedWidget()
+        self.category_stack.setObjectName("settingsPages")
+        self._category_indices = {}
+
+        def page(name: str, hint: str) -> QVBoxLayout:
+            self._category_indices[name] = self.category_stack.count()
+            self.category_nav.addItem(name)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            content = QWidget()
+            content.setObjectName("settingsPage")
+            box = QVBoxLayout(content)
+            box.setContentsMargins(20, 18, 20, 20)
+            box.setSpacing(18)
+            heading = QLabel(name)
+            heading.setObjectName("settingsPageTitle")
+            box.addWidget(heading)
+            note = QLabel(hint)
+            note.setObjectName("muted")
+            note.setWordWrap(True)
+            box.addWidget(note)
+            scroll.setWidget(content)
+            self.category_stack.addWidget(scroll)
+            return box
+
+        model = page("模型与查词", "选择查词来源，管理模型连接")
+        model.addLayout(form)
+        model.addWidget(self.fallback)
+        model.addWidget(offline_hint)
+        hint = QLabel("支持 OpenAI 兼容服务。接口地址填到版本号为止，程序会补全 /chat/completions。")
         hint.setObjectName("muted")
         hint.setWordWrap(True)
+        model.addWidget(hint)
+        model.addWidget(self._probe_note)
+        model.addStretch(1)
 
-        left = QVBoxLayout()
-        left.setSpacing(10)
-        left.addWidget(self._section_label("模型接入"))
-        left.addLayout(form)
-        left.addWidget(hint)
-        left.addWidget(self.fallback)
-        left.addWidget(self.tray)
-        left.addWidget(self._build_update_card())
-        left.addStretch(1)
+        appearance = page("外观", "安静的底色，清楚的内容")
+        appearance.addWidget(self._section_label("界面主题"))
+        appearance.addWidget(self._theme_row)
+        appearance.addWidget(self._section_label("英文字体"))
+        appearance.addWidget(self._build_font_picker())
+        appearance.addWidget(self._section_label("窗口背景"))
+        appearance.addWidget(self._background)
+        appearance.addStretch(1)
 
-        right = QVBoxLayout()
-        right.setSpacing(10)
-        right.addWidget(self._section_label("窗口背景"))
-        right.addWidget(self._background)
-        right.addWidget(offline_hint)
-        right.addWidget(storage)
-        right.addStretch(1)
+        updates = page("软件更新", "启动时后台检查，发现新版本时再提醒你")
+        updates.addWidget(self._build_update_card())
+        distribution = QLabel("支持安装版 EXE 与免安装 ZIP；自动更新会保留词库、笔记和设置。")
+        distribution.setObjectName("muted")
+        distribution.setWordWrap(True)
+        updates.addWidget(distribution)
+        updates.addStretch(1)
 
-        columns = QHBoxLayout()
-        columns.setSpacing(24)
-        columns.addLayout(left, 1)
-        columns.addLayout(right, 1)
+        data = page("数据与备份", "积累属于你，词库保存在本地")
+        data.addWidget(storage)
+        data.addWidget(self.btn_restore)
+        data.addWidget(self.btn_rebuild_index)
+        data.addWidget(self._rebuild_note)
+        data.addStretch(1)
 
+        privacy = page("隐私与使用统计", "记录范围与报告发送由你决定")
+        privacy.addWidget(self.analytics)
+        privacy.addWidget(self.analytics_row)
+        privacy.addWidget(self._notice)
+        privacy.addStretch(1)
+
+        about = page("常规与关于", "把遇见的词，写进自己的语言里")
+        about.addWidget(self.tray)
+        about.addWidget(self.btn_tutorial)
+        from ..version import APP_VERSION
+        brand = QLabel(f"ArcQuill v{APP_VERSION} · made by whitede22")
+        brand.setObjectName("muted")
+        about.addWidget(brand)
+        about.addStretch(1)
+
+        self.category_nav.currentRowChanged.connect(self.category_stack.setCurrentIndex)
+        self.category_nav.setCurrentRow(0)
+        columns.addWidget(self.category_nav)
+        columns.addWidget(self.category_stack, 1)
+        layout.addLayout(columns, 1)
+        layout.addWidget(self._error)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
@@ -503,20 +573,11 @@ class SettingsDialog(QDialog):
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
         buttons.accepted.connect(self._on_save)
         buttons.rejected.connect(self.reject)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 14)
-        layout.setSpacing(12)
-        layout.addLayout(columns, 1)
-        layout.addWidget(self._notice)
-        layout.addWidget(self._build_bottom_bar())
-        layout.addWidget(self._probe_note)
-        layout.addWidget(self._error)
         layout.addWidget(buttons)
-
         self.btn_test.clicked.connect(self._test_connection)
         self.mode.currentIndexChanged.connect(self._sync_enabled)
         self._sync_enabled()
+
     # ---------- 使用统计与反馈 ----------
 
     def _current_theme(self) -> str:
@@ -645,6 +706,44 @@ class SettingsDialog(QDialog):
         painter.end()
         return QIcon(pixmap)
 
+    def _build_font_picker(self) -> QWidget:
+        holder = QWidget()
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        self.english_font_picker = QComboBox()
+        self.english_font_picker.addItem("沿用当前设计", "")
+        latin = set(QFontDatabase.families(QFontDatabase.WritingSystem.Latin))
+        cjk = set(QFontDatabase.families(QFontDatabase.WritingSystem.SimplifiedChinese))
+        families = sorted(latin - cjk, key=str.casefold)
+        for name in families:
+            self.english_font_picker.addItem(name, name)
+        current = self._font_original
+        index = self.english_font_picker.findData(current)
+        if current and index < 0:
+            self.english_font_picker.addItem(current + "（当前字体）", current)
+            index = self.english_font_picker.count() - 1
+        self.english_font_picker.setCurrentIndex(max(0, index))
+        layout.addWidget(self.english_font_picker)
+        sample = QLabel("Serendipity · A little word, a wider world.")
+        sample.setObjectName("fontPreview")
+        sample.setWordWrap(True)
+        layout.addWidget(sample)
+        note = QLabel("应用于英文词头、释义、例句及界面文字。即时预览，保存后保留，取消则恢复。")
+        note.setObjectName("muted")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.english_font_picker.currentIndexChanged.connect(self._on_font_changed)
+        return holder
+
+    def _on_font_changed(self) -> None:
+        set_english_font(self.english_font_picker.currentData())
+        app = QApplication.instance()
+        if app is not None:
+            app.setStyleSheet(stylesheet(self._current_theme()))
+        if self._on_theme_preview is not None:
+            self._on_theme_preview(self.theme.currentData())
+
     def _on_theme_changed(self) -> None:
         # 预览条的蒙版底色取自主题，换主题必须跟着重画，否则它演示的还是旧底色。
         self._refresh_bg_preview()
@@ -658,8 +757,13 @@ class SettingsDialog(QDialog):
         试的那套上，而配置里存的仍是原来那套——重启又变回去。这种「看到的和存的
         不一致」是这套界面里最不该出现的东西，比多做一次重绘贵得多。
         """
+        set_english_font(self._font_original)
         if self._on_theme_preview is not None:
             self._on_theme_preview(self._theme_original)
+        else:
+            app = QApplication.instance()
+            if app is not None:
+                app.setStyleSheet(stylesheet(self._theme_original))
         super().reject()
 
     def _show_tutorial(self) -> None:
@@ -667,7 +771,7 @@ class SettingsDialog(QDialog):
         from .onboarding import OnboardingDialog
 
         OnboardingDialog(
-            self._theme_original, parent=self, start_at_tutorial=True
+            self._current_theme(), parent=self, start_at_tutorial=True
         ).exec()
 
     def _build_background_row(self, config: dict) -> QWidget:
@@ -969,6 +1073,7 @@ class SettingsDialog(QDialog):
 
     def _on_save(self) -> None:
         self._config["theme"] = self.theme.currentData() or THEME_DEFAULT
+        self._config["english_font"] = self.english_font_picker.currentData() or ""
         self._config["provider"] = self.mode.currentData()
         self._config["base_url"] = self.base_url.text().strip()
         self._config["model"] = self.model.text().strip()

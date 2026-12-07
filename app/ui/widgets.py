@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QLayout,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.models import Entry, Phrase, join_tags
+from ..core.wordbooks import BOOK_LABELS, wordbooks
 from ..providers.base import provided_fields, source_badge
 from ..providers.prompts import PROMPT_VERSION
 
@@ -93,6 +95,8 @@ class EntryDetail(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._entry: Entry | None = None
+        self._exam_badges = []
+        self._exam_membership = None
         self._note_edit: QPlainTextEdit | None = None
         self._tag_edit: QLineEdit | None = None
         self._warn_label: QLabel | None = None
@@ -145,13 +149,16 @@ class EntryDetail(QWidget):
             old.deleteLater()
         body = QWidget()
         inner = QVBoxLayout(body)
-        inner.setContentsMargins(26, 22, 26, 22)
-        inner.setSpacing(11)
+        inner.setContentsMargins(36, 30, 36, 30)
+        inner.setSpacing(18)
+        inner.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self.scroll.setWidget(body)
         return inner
 
     def _render_placeholder(self, tip_text: str = "") -> None:
         self._entry = None
+        self._exam_badges = []
+        self._exam_membership = None
         self._note_edit = None
         self._tag_edit = None
         self._warn_label = None
@@ -236,6 +243,8 @@ class EntryDetail(QWidget):
             inner.addWidget(_divider())
             inner.addLayout(self._build_actions(entry))
             inner.addStretch(1)
+            for label in self.scroll.widget().findChildren(QLabel):
+                label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         finally:
             self._loading = False
 
@@ -348,8 +357,8 @@ class EntryDetail(QWidget):
         self, inner: QVBoxLayout, entry: Entry, collected: list[str] | None
     ) -> None:
         """释义、同义语、固定搭配、已收藏词组、例句。"""
-        self._add_section(inner, "英", entry.definition_en)
         self._add_section(inner, "中", entry.definition_zh)
+        self._add_section(inner, "英", entry.definition_en)
 
         # 语境中的含义排在同义语**之前**：用户贴了一段上下文，最想先看到的就是
         # 「这个词在人家那句话里到底指什么」。排到例句后面等于把答案埋在
@@ -366,6 +375,26 @@ class EntryDetail(QWidget):
             inner.addWidget(with_accent_bar(context))
             self._context_label = context
 
+        if entry.example:
+            inner.addSpacing(4)
+            inner.addWidget(_section_title("语境与例句"))
+            quote = QFrame()
+            quote.setObjectName("exampleQuote")
+            quote_layout = QVBoxLayout(quote)
+            quote_layout.setContentsMargins(18, 16, 18, 16)
+            quote_layout.setSpacing(10)
+            example = QLabel(entry.example)
+            example.setObjectName("exampleText")
+            example.setWordWrap(True)
+            example.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            quote_layout.addWidget(example)
+            if entry.example_zh:
+                example_zh = QLabel(entry.example_zh)
+                example_zh.setObjectName("muted")
+                example_zh.setWordWrap(True)
+                quote_layout.addWidget(example_zh)
+            inner.addWidget(quote)
+
         if entry.synonyms:
             inner.addSpacing(4)
             inner.addWidget(_section_title(f"同义语　{len(entry.synonyms)} 个"))
@@ -376,8 +405,7 @@ class EntryDetail(QWidget):
             for row in synonym_rows:
                 inner.addLayout(row)
 
-        # 固定搭配。位置排在例句**之前**：例句说的是「这个词」，搭配说的是
-        # 「这个词怎么用」，后者才是查词时真正要解决的事。
+        # 固定搭配在例句之后展开，收藏入口继续按词组绑定。
         #
         # 整块不渲染的条件只是「没有搭配」，**不按来源分叉**：离线词库结构上
         # 就没有这一块，那种情况由缺项提示如实说出来（缺项名单里含
@@ -400,19 +428,6 @@ class EntryDetail(QWidget):
             label.setWordWrap(True)
             inner.addWidget(label)
             self._collected_label = label
-
-        if entry.example:
-            inner.addSpacing(4)
-            inner.addWidget(_section_title("例句"))
-            example = QLabel(entry.example)
-            example.setObjectName("body")
-            example.setWordWrap(True)
-            inner.addWidget(example)
-            if entry.example_zh:
-                example_zh = QLabel(entry.example_zh)
-                example_zh.setObjectName("muted")
-                example_zh.setWordWrap(True)
-                inner.addWidget(example_zh)
 
         # 使用注意排在最后：它讲的是「用的时候别踩哪些坑」，属于看完释义与
         # 例句之后才需要的补充。放在最前面会把用户最想看的释义挤下去。
@@ -636,19 +651,24 @@ class EntryDetail(QWidget):
             self._actions_layout = actions
             inner.addLayout(actions)
             inner.addStretch(1)
+            for label in self.scroll.widget().findChildren(QLabel):
+                label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         finally:
             self._loading = False
 
     # ---------- 区块 ----------
 
-    def _build_head(self, entry: Entry) -> QHBoxLayout:
-        row = QHBoxLayout()
-        row.setSpacing(10)
-
+    def _build_head(self, entry: Entry) -> QVBoxLayout:
+        header = QVBoxLayout()
+        header.setSpacing(13)
         lemma = QLabel(entry.lemma)
         lemma.setObjectName("lemma")
+        lemma.setWordWrap(True)
         lemma.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        row.addWidget(lemma)
+        header.addWidget(lemma)
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        header.addLayout(row)
 
         if entry.phonetic:
             phonetic = QLabel(entry.phonetic)
@@ -682,7 +702,27 @@ class EntryDetail(QWidget):
             row.addWidget(source)
             # 持引用供自检读取：兜底产出的词条必须看得出「不是接口给的」
             self._source_label = source
-        return row
+        self._exam_membership = wordbooks().membership(entry.lemma)
+        badges = QHBoxLayout()
+        badges.setSpacing(8)
+        self._exam_badges = []
+        for book in self._exam_membership.books:
+            badge = QLabel(BOOK_LABELS[book] + {"cet4": " CET-4", "cet6": " CET-6", "kaoyan": ""}[book])
+            badge.setObjectName("examBadge")
+            detail = "来源：ECDICT 1.0.28 内置考试词表"
+            if self._exam_membership.inflected:
+                detail += f"\n按原形 {self._exam_membership.headword} 匹配"
+            badge.setToolTip(detail)
+            badges.addWidget(badge)
+            self._exam_badges.append(badge)
+        if not self._exam_membership.books:
+            note = QLabel("未命中内置词表" if wordbooks().available else "词书资源不可用")
+            note.setObjectName("wordbookHint")
+            note.setToolTip("基于 ECDICT 标签整理；未命中不代表不在四六级或考研范围内。")
+            badges.addWidget(note)
+        badges.addStretch(1)
+        header.addLayout(badges)
+        return header
 
     def _equalize_chips(self, rows: list[QHBoxLayout]) -> None:
         """把一批同义语 chip 拉成等宽，让右侧释义成为一列。
@@ -804,7 +844,7 @@ class EntryDetail(QWidget):
         label.setFixedWidth(18)
         label.setAlignment(Qt.AlignmentFlag.AlignTop)
         value = QLabel(text)
-        value.setObjectName("body")
+        value.setObjectName("definitionZh" if tag == "中" else "definitionEn")
         value.setWordWrap(True)
         value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         row.addWidget(label)
@@ -893,7 +933,7 @@ class EntryCard(QFrame):
 
     # 高度固定：列表开了 setUniformItemSizes，行高一致才有性能收益，
     # 也免得长释义把某一行撑高、整列看上去参差不齐。
-    HEIGHT = 52
+    HEIGHT = 70
 
     def __init__(self, entry: Entry, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -905,7 +945,7 @@ class EntryCard(QFrame):
         self.lemma = entry.lemma
 
         row = QHBoxLayout(self)
-        row.setContentsMargins(11, 7, 7, 7)
+        row.setContentsMargins(14, 12, 10, 12)
         row.setSpacing(8)
 
         text = QVBoxLayout()

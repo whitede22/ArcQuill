@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (
 from ..core import self_update, update
 from ..version import APP_VERSION
 from .workers import submit
-from .theme import palette, stylesheet
+from .theme import palette
+from .typography import stylesheet
 
 
 class UpdateDialog(QDialog):

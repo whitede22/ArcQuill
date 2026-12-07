@@ -35,44 +35,27 @@ from PySide6.QtWidgets import (
 
 from ..core.changelog import Release
 from ..version import APP_VERSION
-from .theme import stylesheet
+from .typography import stylesheet
+from .branding import brand_pixmap
 from .widgets import with_accent_bar
 
-# 教程版本号。每次大改教程内容就 +1。文案措辞的小改不算，整页重写才算。
-#
-# v4：加了第三页「跟着做一遍」。前两页仍只是说明——用户看完还是不知道自己
-# 该点哪里，而「查一个词」是这个产品唯一必须学会的动作。v3 及更早看过教程的
-# 人也会再看到一次这一页，这是有意的。
-CURRENT_ONBOARD_VERSION = 4
+# v5：双栏品牌欢迎页、考试词书与字体设置；升级后展示一次。
+CURRENT_ONBOARD_VERSION = 5
 
 _WELCOME_TITLE = "欢迎来到 ArcQuill"
-_WELCOME_SUBTITLE = "回车查词，顺手收藏。"
-_MADE_BY = "made by wtd22"
+_WELCOME_SUBTITLE = "Keep the words you find"
+_MADE_BY = "made by whitede22"
 
-# 欢迎页的功能点：(标题, 说明)。五条都是**已经能用**的功能。
-#
-# 第 5 条原先是个预告位，写着「学习统计排在后面」。复习模式上线后它先改成了
-# 「复习模式正在路上」，等第四档评分与学习摘要都做完，这句也成了假话。现在
-# 五条全部兑现，预告位取消——`CURRENT_ONBOARD_VERSION` 因此从 2 加到 3，
-# 老用户下次启动会重新看到这一版。
-#
-# 文案长度是量过的：可排区 448px、一个全角宽 13.0px，预算 34 个全角宽，最长一句
-# 32（功能点 2 与教程第 2 步，各 416px）。中文换行能从任意两字之间断开，
-#「点「收 / 藏」进词组」这种断法比多占一行难看得多；`selfcheck` 里那条「每句说明
-# 都排得下一行」的断言盯着这件事。
+# 欢迎页展示已实现的五项能力；正文保持简短，供窄窗与自定义字体换行。
 _FEATURES: list[tuple[str, str]] = [
-    ("查词即收藏", "按回车就查，查到的自己进生词本，不用点保存"),
-    (
-        "搭配与例句",
-        "be in charge of 和 take charge of 差在哪，看例句；"
-        "顺眼的收进词组",
-    ),
-    ("七种导出格式", "纯文本、表格、Anki 卡片都在里面，换工具不丢词"),
-    ("主题与背景", "六套主题挑一套顺眼的，或者铺自己的图"),
-    ("复习与归档", "忘了、模糊、记住了，太简单就移出生词本"),
+    ("查词即收藏", "按回车查询，释义与笔记留在自己的词库"),
+    ("四六级与考研", "浏览三本词书，查词时查看考试词表标记"),
+    ("喜欢的英文字体", "在设置里挑选字体，随时切换主题和背景"),
+    ("搭配与例句", "在语境里读懂一个词，喜欢的搭配顺手收藏"),
+    ("复习与归档", "先回忆，再自评；太简单的词可以归档"),
 ]
 
-# 教程的四步，与欢迎页前四个功能点一一对应（预告位不进教程）。
+# 教程的四步：查词、搭配、导出、外观。
 # 标题不带「第一步」——序号由调用处的 `f"{i}　{head}"` 加。
 _TUTORIAL: list[tuple[str, str]] = [
     (
@@ -89,7 +72,7 @@ _TUTORIAL: list[tuple[str, str]] = [
     ),
     (
         "界面随你",
-        "设置里挑一套主题，也可以铺自己的背景图，再调背景透出来多少。",
+        "设置里选择英文字体与主题，或铺自己的背景图。",
     ),
 ]
 
@@ -128,6 +111,7 @@ class OnboardingDialog(QDialog):
         # `theme.py` 的模板里（`QDialog#onboarding` / `#welcomeTitle` / …）。
         self.setStyleSheet(stylesheet(theme_id))
 
+        self._theme_id = theme_id
         self.practice = False
         # 用户在更新页勾了「以后不再自动显示」。只有真显示了更新页才可能为
         # True；主窗口读它之前会先确认本次确实给了更新说明。
@@ -151,11 +135,12 @@ class OnboardingDialog(QDialog):
         )
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(36, 30, 36, 22)
+        layout.setContentsMargins(26, 26, 26, 22)
         layout.setSpacing(0)
         layout.addWidget(self._stack)
 
-        self.setFixedWidth(520)
+        self.setMinimumSize(760, 560)
+        self.resize(860, 650)
 
     # ---------- 更新页（只有升级时才存在） ----------
 
@@ -264,60 +249,56 @@ class OnboardingDialog(QDialog):
 
     def _build_welcome(self) -> QWidget:
         page = QWidget()
-        v = QVBoxLayout(page)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(0)
-
-        # 标题与版本号排一行。版本号是「这是什么软件」这句话的一部分，放在标题
-        # 右下角会显得像脚注，贴在标题后面才读得连贯。
-        head_row = QHBoxLayout()
-        head_row.setContentsMargins(0, 0, 0, 0)
-        head_row.setSpacing(10)
-
-        title = QLabel(_WELCOME_TITLE)
-        title.setObjectName("welcomeTitle")
-        head_row.addWidget(title)
-
-        badge = QLabel(f"v{APP_VERSION}")
-        badge.setObjectName("welcomeBadge")
-        badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        head_row.addWidget(badge)
-        head_row.addStretch(1)
-        v.addLayout(head_row)
-
-        sub = QLabel(_WELCOME_SUBTITLE)
-        sub.setObjectName("welcomeSub")
-        v.addWidget(sub)
-        v.addSpacing(14)
-
-        # 一条通栏细线。标题区与要点区是两件事，靠间距分开需要 20px 以上才
-        # 看得出层次，一条 1px 的线只用 12px 就够，还不用用户去数留白。
-        rule = QLabel()
-        rule.setObjectName("divider")
-        rule.setFixedHeight(1)
-        v.addWidget(rule)
-        v.addSpacing(16)
-
-        for head, body in _FEATURES:
-            v.addWidget(self._feature_row(head, body))
-            v.addSpacing(12)
-        v.addStretch(1)
-
-        v.addLayout(
-            self._button_row(
-                primary_text="开始使用",
-                secondary_text="先看看教程",
-                on_primary=self.accept,
-                on_secondary=self._go_tutorial,
-            )
-        )
-        v.addSpacing(14)
-
+        columns = QHBoxLayout(page)
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(28)
+        hero = QFrame()
+        hero.setObjectName("welcomeHero")
+        hero.setFixedWidth(245)
+        left = QVBoxLayout(hero)
+        left.setContentsMargins(22, 28, 22, 25)
+        left.setSpacing(18)
+        logo = QLabel("ArcQuill")
+        logo.setObjectName("brand")
+        pixmap = brand_pixmap(self._theme_id, 43)
+        if pixmap is not None:
+            logo.setPixmap(pixmap)
+        left.addWidget(logo)
+        version = QLabel(f"v{APP_VERSION}")
+        version.setObjectName("welcomeKicker")
+        left.addWidget(version)
+        left.addStretch(1)
+        headline = QLabel("A little word.\nA wider world.")
+        headline.setObjectName("welcomeHeadline")
+        left.addWidget(headline)
+        story = QLabel("把遇见的词，\n写进自己的语言里。")
+        story.setObjectName("welcomeStory")
+        story.setWordWrap(True)
+        left.addWidget(story)
+        left.addStretch(2)
+        books = QLabel("CET-4 / CET-6 / 考研")
+        books.setObjectName("welcomeKicker")
+        left.addWidget(books)
         made = QLabel(_MADE_BY)
         made.setObjectName("muted")
-        made.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        v.addWidget(made)
+        left.addWidget(made)
+        columns.addWidget(hero)
 
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 8, 0, 0)
+        right.setSpacing(12)
+        title = QLabel(_WELCOME_TITLE)
+        title.setObjectName("welcomeTitle")
+        right.addWidget(title)
+        sub = QLabel(_WELCOME_SUBTITLE)
+        sub.setObjectName("welcomeSub")
+        right.addWidget(sub)
+        right.addSpacing(8)
+        for head, body in _FEATURES:
+            right.addWidget(self._feature_row(head, body))
+        right.addStretch(1)
+        right.addLayout(self._button_row("开始使用", "先看看教程", self.accept, self._go_tutorial))
+        columns.addLayout(right, 1)
         return page
 
     # ---------- 教程页 ----------
@@ -413,9 +394,10 @@ class OnboardingDialog(QDialog):
     # ---------- 共用部件 ----------
 
     def _feature_row(self, head: str, body: str) -> QWidget:
-        row = QWidget()
+        row = QFrame()
+        row.setObjectName("welcomeFeature")
         r = QVBoxLayout(row)
-        r.setContentsMargins(0, 0, 0, 0)
+        r.setContentsMargins(14, 12, 14, 12)
         r.setSpacing(3)
 
         head_label = QLabel(head)

@@ -61,6 +61,7 @@ from PySide6.QtCore import (  # noqa: E402
     QSize,
     Qt,
     QTimer,
+    QThreadPool,
     QUrl,
 )
 from PySide6.QtGui import QColor, QDropEvent, QImage, QMouseEvent, QPainter, QPalette  # noqa: E402
@@ -977,7 +978,7 @@ EXPECT: dict = {
     "查词途中切到词组收藏，结果回来时自动切回生词本": "words",
     # 欢迎页 / 教程（welcome_check）。
     "欢迎弹窗标题": "欢迎来到 ArcQuill",
-    "欢迎弹窗署名": "made by wtd22",
+    "欢迎弹窗署名": "made by whitede22",
     "欢迎弹窗功能点数": 5,
     "教程步数": 4,
     "欢迎弹窗按钮": lambda v: {"先看看教程", "开始使用", "返回欢迎页"} <= set(v),
@@ -998,7 +999,7 @@ EXPECT: dict = {
     "勾过不再提示更新": 0,
     "顶栏版本号徽章": lambda v: isinstance(v, str) and v.startswith("v"),
     "版本号已不在状态栏": lambda v: v is True,
-    "左栏三个分页": lambda v: v == ["生词本", "复习", "统计"],
+    "左栏三个分页": lambda v: v == ["我的词库", "今日复习", "统计"],
     "统计页已切换": lambda v: v is True,
     "统计页隐藏了列表": lambda v: v is True,
     "统计页四张卡都有数": lambda v: v is True,
@@ -1740,7 +1741,19 @@ def main() -> int:
         window._lookup_word("slowword")
         QTimer.singleShot(60, lambda: window._lookup_word("fastword"))
 
+    def _wait_content_idle(timeout: float = 5.0) -> None:
+        # Wait for both workers and their queued UI callbacks. A fixed timer can
+        # fire before the fast-request timer even starts on a busy CI runner.
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            app.processEvents()
+            if QThreadPool.globalInstance().activeThreadCount() == 0 and window.btn_query.isEnabled():
+                app.processEvents()
+                return
+            time.sleep(0.01)
+
     def race_check() -> None:
+        _wait_content_idle()
         current = window.detail._entry
         results["竞态后界面显示"] = current.lemma if current else None
         results["竞态后状态栏"] = window.statusBar().currentMessage()
@@ -1775,6 +1788,7 @@ def main() -> int:
             window._lookup_word("apple")
 
     def fallback_check() -> None:
+        _wait_content_idle()
         current = window.detail._entry
         if "兜底端到端来源" not in results:
             results["兜底端到端来源"] = current.source if current else None
@@ -2507,10 +2521,11 @@ def main() -> int:
         #    低结构图去验；这里要守的是另一半——**用户关着开关、画面不会突然
         #    变成清晰的棋盘压在他的正文下面**。
         apply(str(checker_path), False)
-        sharp = _strip_delta(window.grab().toImage(), 6, 20, 520)
+        # Sample the empty top edge of the credit strip, away from its text.
+        sharp = _strip_delta(window.grab().toImage(), 1, 350, 750)
         auto = bool(window._background.auto_blur)
         apply(str(checker_path), True)
-        blurred = _strip_delta(window.grab().toImage(), 6, 20, 520)
+        blurred = _strip_delta(window.grab().toImage(), 1, 350, 750)
         results["背景图模糊对比"] = {
             "清晰": sharp,
             "模糊": blurred,
@@ -3213,6 +3228,10 @@ def main() -> int:
         window._switch_mode(mw.MODE_WORDS)
         window._reload_list()
         app.processEvents()
+        # Narrow workspaces expose the list through their explicit toggle.
+        if window.btn_list_toggle.isVisible() and not window.splitter.widget(0).isVisible():
+            window.btn_list_toggle.click()
+            app.processEvents()
         results["待复习按钮在生词本模式可见"] = window.btn_review.isVisible()
         due_before = repo.due_count(review_mod.now_timestamp())
         probe = repo.upsert(Entry(lemma="reviewprobe", definition_zh="复习探针"))
@@ -4664,7 +4683,8 @@ def main() -> int:
         """
 
         def _run() -> None:
-            if running["active"]:
+            prerequisites = _stage_fns[:_stage_fns.index(stage)]
+            if running["active"] or not all(previous in running["done"] for previous in prerequisites):
                 QTimer.singleShot(60, _guard(stage))
                 return
             running["active"] = True
