@@ -828,13 +828,30 @@ QLabel#creditName { color: $text; font-size: 11px; font-weight: 600; }
 QLabel#creditText { color: $text2; font-size: 11px; }
 QFrame#appCredit QPushButton#versionBadge { background: transparent; border: none; padding: 3px 0; color: $text2; }
 QFrame#navigationRail { background: $track; border: none; border-right: 1px solid $border; }
-QFrame#navigationRail QPushButton#page, QPushButton#navigationLookup {
-    text-align: left; padding: 11px 17px; font-size: 14px;
-    background: transparent; border: none; border-radius: $radius_control; color: $text2;
+QFrame#navigationRail QPushButton {
+    text-align: left; padding: 10px 16px; font-size: 14px;
+    background: transparent; border: 1px solid transparent;
+    border-radius: $radius_control; color: $text2;
 }
-QFrame#navigationRail QPushButton#page:checked { background: $accent_soft; color: $accent; font-weight: 600; }
-QFrame#navigationRail QPushButton#page:hover, QPushButton#navigationLookup:hover { background: $accent_soft; color: $accent; }
-QFrame#navigationRail QPushButton#bare { text-align: left; padding-left: 17px; font-size: 14px; }
+QFrame#navigationRail QPushButton#page:checked {
+    background: $accent_soft; color: $accent; font-weight: 600;
+    border-left: 3px solid $accent; padding-left: 14px;
+}
+QFrame#navigationRail QPushButton#page:hover,
+QFrame#navigationRail QPushButton#navigationLookup:hover,
+QFrame#navigationRail QPushButton#bare:hover {
+    background: $accent; color: $on_accent; border-color: $accent_hover;
+}
+QFrame#navigationRail QPushButton#page:checked:hover {
+    background: $accent_hover; color: $on_accent; border-color: $accent_hover;
+    border-left-color: $on_accent;
+}
+QFrame#navigationRail QPushButton#page:pressed,
+QFrame#navigationRail QPushButton#navigationLookup:pressed,
+QFrame#navigationRail QPushButton#bare:pressed {
+    background: $accent_hover; color: $on_accent; border-color: $accent_hover;
+}
+QFrame#navigationRail QPushButton:focus { border-color: $accent; }
 QWidget#workspace { background: transparent; }
 QFrame#workspaceHeader { background: $surface; border: none; border-bottom: 1px solid $border; }
 QLabel#workspaceTitle { color: $text; font-size: 23px; font-weight: 600; }

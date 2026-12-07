@@ -1,10 +1,20 @@
 """Desktop workspace: persistent navigation and a three-column vocabulary page."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QPointF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from .theme import palette
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+
+
+class _NavigationFeedback(QObject):
+    def eventFilter(self, button, event):
+        if event.type() in (QEvent.Type.Enter, QEvent.Type.Leave, QEvent.Type.EnabledChange):
+            hover = event.type() == QEvent.Type.Enter or (
+                event.type() == QEvent.Type.EnabledChange and button.underMouse()
+            )
+            button.setIcon(button._nav_hover_icon if hover and button.isEnabled() else button._nav_normal_icon)
+        return super().eventFilter(button, event)
 
 
 def build_shell(window, root: QVBoxLayout) -> None:
@@ -85,6 +95,8 @@ def build_shell(window, root: QVBoxLayout) -> None:
 
 
 def refresh_navigation_icons(window) -> None:
+    if not hasattr(window, "_navigation_feedback"):
+        window._navigation_feedback = _NavigationFeedback(window)
     for button, name in getattr(window, "_navigation_buttons", []):
         image = QPixmap(48, 48)
         image.fill(Qt.GlobalColor.transparent)
@@ -114,5 +126,26 @@ def refresh_navigation_icons(window) -> None:
             for points in ([(12, 2), (12, 5)], [(12, 19), (12, 22)], [(2, 12), (5, 12)], [(19, 12), (22, 12)]):
                 line(points)
         painter.end()
-        button.setIcon(QIcon(image))
+        colors = palette(window._theme)
+        icon = QIcon()
+        for mode, state, token in (
+            (QIcon.Mode.Normal, QIcon.State.Off, "text2"),
+            (QIcon.Mode.Normal, QIcon.State.On, "accent"),
+            (QIcon.Mode.Active, QIcon.State.Off, "on_accent"),
+            (QIcon.Mode.Active, QIcon.State.On, "on_accent"),
+            (QIcon.Mode.Disabled, QIcon.State.Off, "text3"),
+        ):
+            tinted = image.copy()
+            tint = QPainter(tinted)
+            tint.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+            tint.fillRect(tinted.rect(), QColor(str(colors[token])))
+            tint.end()
+            icon.addPixmap(tinted, mode, state)
+            if mode == QIcon.Mode.Active and state == QIcon.State.Off:
+                hover_icon = QIcon(tinted)
+        button._nav_normal_icon = icon
+        button._nav_hover_icon = hover_icon
+        button.installEventFilter(window._navigation_feedback)
+        button.setIcon(hover_icon if button.underMouse() else icon)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setIconSize(QSize(18, 18))
