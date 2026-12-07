@@ -61,6 +61,7 @@ from PySide6.QtCore import (  # noqa: E402
     QSize,
     Qt,
     QTimer,
+    QThreadPool,
     QUrl,
 )
 from PySide6.QtGui import QColor, QDropEvent, QImage, QMouseEvent, QPainter, QPalette  # noqa: E402
@@ -1740,7 +1741,19 @@ def main() -> int:
         window._lookup_word("slowword")
         QTimer.singleShot(60, lambda: window._lookup_word("fastword"))
 
+    def _wait_content_idle(timeout: float = 5.0) -> None:
+        # Wait for both workers and their queued UI callbacks. A fixed timer can
+        # fire before the fast-request timer even starts on a busy CI runner.
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            app.processEvents()
+            if QThreadPool.globalInstance().activeThreadCount() == 0 and window.btn_query.isEnabled():
+                app.processEvents()
+                return
+            time.sleep(0.01)
+
     def race_check() -> None:
+        _wait_content_idle()
         current = window.detail._entry
         results["竞态后界面显示"] = current.lemma if current else None
         results["竞态后状态栏"] = window.statusBar().currentMessage()
@@ -1775,6 +1788,7 @@ def main() -> int:
             window._lookup_word("apple")
 
     def fallback_check() -> None:
+        _wait_content_idle()
         current = window.detail._entry
         if "兜底端到端来源" not in results:
             results["兜底端到端来源"] = current.source if current else None
@@ -4669,7 +4683,8 @@ def main() -> int:
         """
 
         def _run() -> None:
-            if running["active"]:
+            prerequisites = _stage_fns[:_stage_fns.index(stage)]
+            if running["active"] or not all(previous in running["done"] for previous in prerequisites):
                 QTimer.singleShot(60, _guard(stage))
                 return
             running["active"] = True
