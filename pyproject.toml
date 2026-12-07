@@ -11,7 +11,7 @@ description = "本地优先的英语生词本桌面程序"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-authors = [{ name = "wtd22" }]
+authors = [{ name = "whitede22" }]
 dependencies = [
     "PySide6>=6.8",
     "httpx>=0.27",

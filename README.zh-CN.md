@@ -92,6 +92,10 @@ py -3.13 -m venv .venv
 
 开发与验证：核心自检、GUI、原生工作区、词书字体、HTTP、单实例锁、迁移、更新和发行共九组检查由 [CI](https://github.com/whitede22/ArcQuill/actions/workflows/ci.yml) 执行。构建见 [双格式发行](docs/DISTRIBUTION.md)。
 
+## 参与与反馈
+
+遇到问题请[提交 Issue](https://github.com/whitede22/ArcQuill/issues)，附上版本、复现步骤和截图。代码改动与提交约定见 [贡献指南](CONTRIBUTING.md)。
+
 ---
 
 [MIT License](LICENSE) · made by **whitede22** · [问题反馈](https://github.com/whitede22/ArcQuill/issues)

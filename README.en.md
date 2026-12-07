@@ -92,6 +92,10 @@ py -3.13 -m venv .venv
 
 [CI](https://github.com/whitede22/ArcQuill/actions/workflows/ci.yml) runs nine suites covering core behavior, the GUI, native navigation, study features, HTTP, locking, migration, updates and packaging. See [building and distribution](docs/DISTRIBUTION.md).
 
+## Contributing
+
+[Open an issue](https://github.com/whitede22/ArcQuill/issues) with your version and reproduction steps. See [CONTRIBUTING.md](CONTRIBUTING.md) for the repository layout, checks and commit conventions.
+
 ---
 
 [MIT License](LICENSE) · made by **whitede22** · [Report an issue](https://github.com/whitede22/ArcQuill/issues)
