@@ -724,16 +724,64 @@ class MainWindow(QMainWindow):
     def _on_update_found(self, info) -> None:
         if info is None:
             return
+        if self.config.get("skip_update_version") == info.version:
+            return
         self._update_info = info
         self.update_label.setText(info.display())
         self.update_label.setToolTip(
-            f"打开下载页（当前 {APP_VERSION}，最新 {info.version}）"
+            f"查看并更新（当前 {APP_VERSION}，最新 {info.version}）"
         )
         self.update_label.setVisible(True)
 
     def _open_update_page(self) -> None:
         if self._update_info is not None:
-            QDesktopServices.openUrl(QUrl(self._update_info.url))
+            self._show_update_dialog(self._update_info)
+
+    def _check_updates_manual(self) -> None:
+        self._show_update_dialog()
+
+    def _show_update_dialog(self, info=None) -> None:
+        from .update_dialog import UpdateDialog
+
+        dialog = getattr(self, "_update_dialog", None)
+        if dialog is None or not _widget_alive(dialog):
+            dialog = UpdateDialog(self, info)
+            self._update_dialog = dialog
+        elif not dialog.isVisible() and not dialog.busy:
+            dialog.deleteLater()
+            dialog = UpdateDialog(self, info)
+            self._update_dialog = dialog
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _can_install_update(self) -> bool:
+        from .workers import _ACTIVE, _ACTIVE_LOCK
+
+        with _ACTIVE_LOCK:
+            pending = any(w._fn.__module__ not in (
+                "app.core.update", "app.core.self_update", "app.ui.update_dialog"
+            ) for w in _ACTIVE)
+        return (not pending and self.btn_query.isEnabled() and self.btn_export.isEnabled()
+                and self._import_progress is None and self._refresh_progress is None
+                and not self._session_dead and self._flush_edits())
+
+    def _install_update(self, job: Path, dialog) -> None:
+        from ..core.self_update import launch
+
+        if not self._can_install_update():
+            dialog._error("当前仍有任务或未保存的编辑，请稍后重试", "update")
+            return
+        try:
+            self._save_state()
+            launch(job)
+        except Exception as exc:  # noqa: BLE001 - 保持原程序可用
+            dialog._error(str(exc), "update")
+            return
+        self._quitting = True
+        dialog.accept()
+        self.close()
+        QApplication.instance().quit()
 
     def _open_changelog(self) -> None:
         """打开全部版本的更新日志。顶栏的版本徽章点这里。"""
@@ -2086,6 +2134,12 @@ class MainWindow(QMainWindow):
             self._pending_tags = (entry_id, value)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt 命名
+        updating = getattr(self, "_update_dialog", None)
+        if updating is not None and updating.busy and not self._should_hide_to_tray():
+            updating.cancelled.set()
+            self.statusBar().showMessage("正在结束更新任务，请稍后再退出")
+            event.ignore()
+            return
         flushed = self._flush_edits()
         self._save_state()
         # 有托盘时，「关窗口」只是收起来。这一步必须排在下面那些取消动作**之前**：

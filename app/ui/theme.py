@@ -316,6 +316,34 @@ QWidget { color: $text; font-family: "Microsoft YaHei UI", "Segoe UI"; font-size
    卡片上方的透明叠层一起填实，卡片就成了死板的一块。 */
 QDialog { background: $bg; }
 
+/* Update center: compact two-column hierarchy, shared theme tokens. */
+QDialog#updateDialog { background: $bg; }
+QFrame#updateRail { background: $track; border: none; border-right: 1px solid $border; }
+QLabel#updateBrand { font-size: 21px; font-weight: 700; color: $text; }
+QLabel#updateEyebrow { font-size: 11px; color: $text2; }
+QLabel#updateRailTitle { font-size: 13px; font-weight: 600; color: $text; }
+QLabel#updateNav { background: $accent_soft; color: $accent; border-radius: $radius_control; padding: 10px 12px; font-weight: 600; }
+QLabel#updateTitle { font-size: 22px; font-weight: 600; color: $text; }
+QLabel#updateVersion { font-size: 30px; font-weight: 700; color: $text; }
+QLabel#updateBadge { color: $accent; background: $accent_soft; border-radius: $radius_control; padding: 4px 9px; font-size: 11px; }
+QLabel#updateSubtext { color: $text2; font-size: 12px; }
+QLabel#updateSectionTitle { color: $text; font-size: 13px; font-weight: 600; }
+QFrame#updateNotesCard { background: $surface; border: 1px solid $border; border-radius: $radius_container; }
+QTextBrowser#updateNotes { background: $surface; color: $text; border: none; padding: 0; selection-background-color: $accent_soft; }
+QTextBrowser#updateNotes > QWidget { background: $surface; }
+QLabel#updateStatus { color: $text2; font-size: 12px; }
+QLabel#updateStatus[state="error"] { color: $warn_text; }
+QLabel#updateStatus[state="ready"] { color: $accent; }
+QProgressBar#updateProgress { background: $border; border: none; border-radius: $radius_bar; min-height: 4px; max-height: 4px; }
+QProgressBar#updateProgress::chunk { background: $accent; border-radius: $radius_bar; }
+QToolButton#updateMore { background: transparent; color: $text2; border: none; padding: 7px 0; }
+QToolButton#updateMore:hover { color: $accent; }
+QToolButton#updateMore::menu-indicator { width: 0; }
+QPushButton#primary[updateAction="true"] { min-width: 128px; padding: 9px 17px; border-radius: $radius_control; }
+QPushButton#updateLater { background: transparent; color: $text2; border: none; padding: 9px 15px; }
+QPushButton#updateLater:hover { color: $accent; background: $track; }
+QFrame#updateSettingsCard { background: $track; border: 1px solid $border; border-radius: $radius_control; }
+
 /* 详情区的滚动容器。它没有 objectName，也没有任何背景规则，于是 viewport
    去取 `QPalette::Base`——就是上面说的**系统**色。两层都要铺透明：第一层
    管 viewport 自己，第二层管 `setWidget` 塞进去的内容控件（它同样会自填）。

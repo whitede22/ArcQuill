@@ -53,6 +53,8 @@ PREFIXES = (
     # `scripts/check_migration.py` 的隔离家目录。脚本自己会在 finally 里删，
     # 这里登记是为了那次 `rmtree` 被强杀时还有一道兜底。
     "arcquill_mig_*",
+    "arcquill_updater_*",
+    "arcquill_package_*",
     # 改名（Quill → ArcQuill）之前那批前缀。程序不再生成它们，但历史残留还要清：
     # 少这些行不会让检查变红，只会在系统临时目录里留下几个旧名字的文件夹，而这
     # 正是用户会在「为什么还有 quill」里问起的东西。
