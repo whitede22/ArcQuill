@@ -205,11 +205,17 @@ class UpdateTests(unittest.TestCase):
             with patch.object(sys, 'frozen', True, create=True):
                 dialog = UpdateDialog(owner, self.info())
                 self.assertTrue(dialog.action.isEnabled())
+                self.assertEqual(dialog.action.objectName(), 'primary')
+                self.assertEqual(len(dialog.menu.actions()), 4)
+                self.assertTrue(dialog.bar.isHidden())
                 dialog._progress(50, 100)
                 self.assertEqual(dialog.bar.value(), 50)
+                self.assertFalse(dialog.bar.isHidden())
+                self.assertIn('50%', dialog.status.text())
                 dialog._downloaded(self.package)
                 self.assertEqual(dialog.action.text(), '重启并更新')
                 self.assertEqual(dialog.package, self.package)
+                self.assertTrue(dialog.bar.isHidden())
                 dialog._error('network failed', 'network')
                 self.assertTrue(dialog.action.isEnabled())
                 with patch('app.config.save_config') as save:
@@ -217,6 +223,15 @@ class UpdateTests(unittest.TestCase):
                     self.assertEqual(owner.config['skip_update_version'], '9.9.9')
                     save.assert_called_once()
                 dialog.deleteLater()
+            current = UpdateDialog(owner, self.info(version=update.APP_VERSION))
+            self.assertEqual(current.title.text(), '已是最新版本')
+            self.assertEqual(current.action.text(), '重新检查')
+            self.assertTrue(current.action.isEnabled())
+            with patch('app.ui.update_dialog.submit') as checker:
+                current._action()
+                self.assertEqual(checker.call_args.args[0], update.check)
+            current.busy = False
+            current.deleteLater()
             with patch('app.ui.update_dialog.submit'):
                 manual = UpdateDialog(owner)
                 manual._error('service unavailable', 'network')

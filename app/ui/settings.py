@@ -230,6 +230,30 @@ class SettingsDialog(QDialog):
             self.reject()
             parent._check_updates_manual()
 
+    def _build_update_card(self) -> QFrame:
+        from ..version import APP_VERSION
+
+        card = QFrame()
+        card.setObjectName("updateSettingsCard")
+        box = QVBoxLayout(card)
+        box.setContentsMargins(12, 10, 12, 10)
+        box.setSpacing(8)
+        title = QHBoxLayout()
+        title.addWidget(self._section_label("软件更新"))
+        title.addStretch(1)
+        version = QLabel(f"v{APP_VERSION} · 正式版")
+        version.setObjectName("muted")
+        title.addWidget(version)
+        box.addLayout(title)
+        controls = QHBoxLayout()
+        self.check_updates.setText("启动时检查更新")
+        controls.addWidget(self.check_updates)
+        controls.addStretch(1)
+        self.check_updates_now.setText("检查更新")
+        controls.addWidget(self.check_updates_now)
+        box.addLayout(controls)
+        return card
+
     def _build_analytics(self, config: dict) -> None:
         """使用统计的开关与四个次要入口。
 
@@ -456,8 +480,7 @@ class SettingsDialog(QDialog):
         left.addWidget(hint)
         left.addWidget(self.fallback)
         left.addWidget(self.tray)
-        left.addWidget(self.check_updates)
-        left.addWidget(self.check_updates_now)
+        left.addWidget(self._build_update_card())
         left.addStretch(1)
 
         right = QVBoxLayout()
