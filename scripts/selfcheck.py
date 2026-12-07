@@ -4833,7 +4833,8 @@ def main() -> int:
     # 每条目标每档一条。12 = 面板 / 列表 / 状态栏 / 裸按钮 / 计数 / 待复习 /
     # 重查 / 页面分段（选中与未选中）/ 统计卡 / 集合切换（选中与未选中）。
     # 表里加一条就要改这个数——它存在的意义就是「有人动过这张表」时提醒一句。
-    _per_level = 12
+    # Four desktop surfaces: navigation, heading, query strip, and vocabulary pane.
+    _per_level = 16
     check(
         "有背景时主要的面半透明，且每个档位各有一条规则（图片才透得上来）",
         len(_bg_surfaces) == _per_level * len(_levels)

@@ -23,8 +23,13 @@ from __future__ import annotations
 from datetime import datetime
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
+    QFrame,
+    QProgressBar,
+    QLayout,
+    QScrollArea,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -116,6 +121,7 @@ class ReviewDialog(QDialog):
 
         self._title = QLabel("复习")
         self._title.setObjectName("reviewTitle")
+        self._title.setVisible(not embedded)
         root.addWidget(self._title)
 
         self._progress = QLabel()
@@ -123,15 +129,49 @@ class ReviewDialog(QDialog):
         root.addWidget(self._progress)
 
         # 内容区（正面 / 翻面 / 完成）与底栏（评分 / 关闭）都在这里重建。
-        self._body = QWidget()
+        self._body = QFrame()
+        self._body.setObjectName("reviewCard")
+        self._body.setMaximumWidth(780)
+        self._body.setMinimumHeight(300)
         self._body_layout = QVBoxLayout(self._body)
-        self._body_layout.setContentsMargins(0, 6, 0, 6)
-        self._body_layout.setSpacing(10)
-        root.addWidget(self._body, 1)
+        self._body_layout.setContentsMargins(30, 28, 30, 28)
+        self._body_layout.setSpacing(14)
+        self._body_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        self._progress_bar = QProgressBar()
+        self._progress_bar.setObjectName("reviewProgressBar")
+        self._progress_bar.setTextVisible(False)
+        self._progress_bar.setFixedHeight(4)
+        root.addWidget(self._progress_bar)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        holder = QWidget()
+        holder_layout = QHBoxLayout(holder)
+        holder_layout.setContentsMargins(0, 18, 0, 18)
+        holder_layout.addWidget(self._body)
+        scroll.setWidget(holder)
+        root.addWidget(scroll, 1)
 
         self._footer = QVBoxLayout()
         self._footer.setSpacing(8)
-        root.addLayout(self._footer)
+        footer_holder = QWidget()
+        footer_holder.setMaximumWidth(780)
+        footer_holder.setLayout(self._footer)
+        centered_footer = QHBoxLayout()
+        centered_footer.addStretch(1)
+        centered_footer.addWidget(footer_holder, 4)
+        centered_footer.addStretch(1)
+        root.addLayout(centered_footer)
+        self._shortcuts = []
+        for key, callback in (("Space", self._keyboard_reveal),
+                              ("1", lambda: self._keyboard_grade(review.FORGOT)),
+                              ("2", lambda: self._keyboard_grade(review.FUZZY)),
+                              ("3", lambda: self._keyboard_grade(review.REMEMBERED))):
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+            shortcut.setAutoRepeat(False)
+            shortcut.activated.connect(callback)
+            self._shortcuts.append(shortcut)
 
         self._render()
 
@@ -208,6 +248,8 @@ class ReviewDialog(QDialog):
         self._btn_close = None
         self._grade_buttons = []
         entry = self.current_entry
+        self._progress_bar.setRange(0, max(1, len(self._queue)))
+        self._progress_bar.setValue(self._index if entry else max(1, len(self._queue)))
         if entry is None:
             self._render_done()
             return
@@ -218,6 +260,8 @@ class ReviewDialog(QDialog):
             self._render_back(entry)
         else:
             self._render_front(entry)
+        for label in self._body.findChildren(QLabel):
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
     def _render_front(self, entry: Entry) -> None:
         lemma = QLabel(entry.lemma)
@@ -242,7 +286,7 @@ class ReviewDialog(QDialog):
         reveal = QPushButton("显示答案")
         reveal.setObjectName("primary")
         reveal.setCursor(Qt.CursorShape.PointingHandCursor)
-        reveal.setMinimumWidth(300)
+        reveal.setMinimumWidth(220)
         reveal.clicked.connect(self._reveal)
         self._btn_reveal = reveal
         # 居中且限宽。内嵌之后内容区有八百多像素，一个撑满整行的主按钮
@@ -319,9 +363,20 @@ class ReviewDialog(QDialog):
                 # 自己说明这一点：四颗按钮长得一样，用户点下去之前无从预料
                 # 这一颗的结果比另外三颗重得多。
                 button.setToolTip("这个词不用再复习了，移出生词本（可在「已归档」里找回）")
-            row.addWidget(button, 1)
+            if grade != review.EASY:
+                row.addWidget(button, 1)
+            else:
+                button.setObjectName("bare")
+                archive_button = button
             self._grade_buttons.append(button)
         self._footer.addLayout(row)
+        archive_row = QHBoxLayout()
+        keyboard = QLabel("Space 显示答案 · 1 / 2 / 3 自评")
+        keyboard.setObjectName("reviewHint")
+        archive_row.addWidget(keyboard)
+        archive_row.addStretch(1)
+        archive_row.addWidget(archive_button)
+        self._footer.addLayout(archive_row)
 
         note = QLabel("「太简单」= 移出生词本，不再出现在复习里")
         note.setObjectName("reviewHint")
@@ -404,6 +459,14 @@ class ReviewDialog(QDialog):
             self.accept()
         else:
             self.reject()
+
+    def _keyboard_reveal(self) -> None:
+        if self.current_entry is not None and not self._revealed:
+            self._reveal()
+
+    def _keyboard_grade(self, grade: int) -> None:
+        if self.current_entry is not None and self._revealed:
+            self._grade(grade)
 
     def _reveal(self) -> None:
         self._revealed = True

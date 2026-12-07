@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QStackedWidget,
     QSystemTrayIcon,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -129,9 +130,8 @@ PAGE_WORDS = "words"
 PAGE_REVIEW = "review"
 PAGE_STATS = "stats"
 
-# 标题栏左上角字标的高度（逻辑像素）。素材按 48 像素高输出，显示时减半，正好
-# 落在 2 倍缩放的屏幕上；1 倍屏由 Qt 平滑下采，笔画略柔但不至于糊成一团。
-_BRAND_HEIGHT = 24
+# 侧栏原始字标的逻辑高度；窄窗口按可用宽度等比缩小。
+_BRAND_HEIGHT = 35
 
 
 def _brand_pixmap(theme_id: str) -> QPixmap | None:
@@ -412,7 +412,7 @@ class MainWindow(QMainWindow):
     def _start(self) -> None:
         """窗口外观、界面装配与启动序列。顺序有依赖，见各步注释。"""
         self.setWindowTitle("ArcQuill · 英语生词本")
-        self.resize(1080, 700)
+        self.resize(1380, 900)
         self.setMinimumSize(760, 520)
         # 收下拖进窗口的 txt 生词表——「把文件拖进来」是比翻文件对话框
         # 更省事的一键导入路径
@@ -904,6 +904,12 @@ class MainWindow(QMainWindow):
             self.brand.setPixmap(QPixmap())
             self.brand.setText(APP_NAME)
             return
+        if hasattr(self, "navigation_rail"):
+            available = self.navigation_rail.width() - 30
+            if pixmap.width() / pixmap.devicePixelRatio() > available:
+                pixmap = pixmap.scaledToWidth(round(available * pixmap.devicePixelRatio()), Qt.TransformationMode.SmoothTransformation)
+            from .shell import refresh_navigation_icons
+            refresh_navigation_icons(self)
         self.brand.setPixmap(pixmap)
 
     # ---------- 背景图：拖进来直接用 ----------
@@ -1004,7 +1010,10 @@ class MainWindow(QMainWindow):
         store = self._settings()
         store.setValue("window/geometry", self.saveGeometry())
         store.setValue("window/state", self.saveState())
-        store.setValue("splitter/sizes", ",".join(str(s) for s in self.splitter.sizes()))
+        store.setValue("splitter/sizes", ",".join(str(s) for s in (
+            self.splitter.sizes() if self.splitter.widget(0).isVisible() and self.content.isVisible()
+            else getattr(self, "_word_split_sizes", [300, 820])
+        )))
         store.setValue("list/order", self.order.currentData())
         store.sync()
 
@@ -1014,16 +1023,18 @@ class MainWindow(QMainWindow):
         # 当前页与复习页实例。复习页是按需挂上来的，切走即销毁
         # （见 `_show_page`），所以这里只留一个占位。
         self._page = PAGE_WORDS
+        self._reading_view = False
+        self._compact_list_mode = False
         self.review: ReviewDialog | None = None
         self._review_started = 0.0
         central = QWidget()
         root = QVBoxLayout(central)
-        root.setContentsMargins(12, 12, 12, 8)
-        root.setSpacing(10)
-
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
         self._build_top_bar(root)
-        root.addWidget(self._build_context_panel())
-        root.addWidget(self._build_splitter(), 1)
+
+        from .shell import build_shell
+        build_shell(self, root)
         self.setCentralWidget(central)
         self._build_status_bar()
         self._build_toast()
@@ -1101,6 +1112,8 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt 命名
         super().resizeEvent(event)
+        if hasattr(self, "btn_reading_view"):
+            self._update_workspace_layout()
         if getattr(self, "_toast", None) is not None and self._toast.isVisible():
             self._place_toast()
 
@@ -1169,37 +1182,93 @@ class MainWindow(QMainWindow):
         for button in (self.btn_format_help, self.btn_backup, self.btn_settings):
             button.setObjectName("bare")
 
-        # 顶栏单独成条。它有自己的底色与描边，与下面两栏隔开一段空隙，
-        # 眼睛不用找分割线就知道「这一行是工具，下面那块是内容」。
-        bar = QFrame()
-        bar.setObjectName("topBar")
-        top = QHBoxLayout(bar)
-        top.setContentsMargins(12, 8, 12, 8)
-        top.setSpacing(8)
-        top.addWidget(self.brand)
+        # The title strip stays quiet; query controls belong to the workspace.
+        credit = QFrame()
+        credit.setObjectName("appCredit")
+        top = QHBoxLayout(credit)
+        top.setContentsMargins(20, 2, 20, 2)
+        top.setSpacing(10)
+        title = QLabel(APP_NAME)
+        title.setObjectName("creditName")
+        top.addWidget(title)
         top.addWidget(self.btn_version)
-        top.addSpacing(4)
-        top.addWidget(self.input, 1)
-        top.addWidget(self.btn_context)
-        top.addWidget(self.btn_query)
-        top.addSpacing(18)
-        top.addWidget(self.btn_import)
-        top.addWidget(self.btn_export)
-        top.addWidget(self.btn_format_help)
-        top.addWidget(self.btn_backup)
-        top.addWidget(self.btn_settings)
-        root.addWidget(bar)
+        author = QLabel("made by whitede22")
+        author.setObjectName("creditText")
+        top.addWidget(author)
+        top.addStretch(1)
+        root.addWidget(credit)
+
+        self.lookup_bar = QFrame()
+        self.lookup_bar.setObjectName("lookupBar")
+        query = QHBoxLayout(self.lookup_bar)
+        query.setContentsMargins(28, 10, 28, 10)
+        query.setSpacing(8)
+        query.addWidget(self.input, 1)
+        query.addWidget(self.btn_context)
+        query.addWidget(self.btn_query)
+        query.addWidget(self.btn_import)
+        query.addWidget(self.btn_export)
+        more = QToolButton()
+        more.setText("更多")
+        more.setObjectName("workspaceMore")
+        more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(more)
+        for button in (self.btn_format_help, self.btn_backup):
+            button.setParent(self)
+            button.hide()
+            menu.addAction(button.text(), button.click)
+        more.setMenu(menu)
+        query.addWidget(more)
+
+    def _focus_filter(self) -> None:
+        self.btn_page_words.click()
+        self._compact_list_mode = self.width() < 1080
+        self._update_workspace_layout()
+        self.filter.setFocus()
+        self.filter.selectAll()
+
+    def _focus_lookup(self) -> None:
+        self.btn_page_words.click()
+        self.lookup_bar.show()
+        self.input.setFocus()
+        self.input.selectAll()
+
+    def _toggle_reading_view(self) -> None:
+        self._reading_view = not self._reading_view
+        self._compact_list_mode = False
+        self._update_workspace_layout()
+
+    def _toggle_word_list(self) -> None:
+        self._compact_list_mode = not self._compact_list_mode
+        self._reading_view = False
+        self._update_workspace_layout()
+
+    def _update_workspace_layout(self) -> None:
+        compact = self.width() < 1080
+        words = self._page == PAGE_WORDS
+        self.navigation_rail.setFixedWidth(170 if compact else 190)
+        self._refresh_brand()
+        show_list = words and not self._reading_view and (not compact or self._compact_list_mode)
+        show_detail = not (words and compact and self._compact_list_mode)
+        self.splitter.widget(0).setVisible(show_list)
+        self.content.setVisible(show_detail)
+        self.btn_list_toggle.setVisible(words and compact)
+        self.btn_list_toggle.setText("返回词条" if self._compact_list_mode else "词条列表")
+        self.btn_reading_view.setVisible(words and not compact)
+        self.btn_reading_view.setText("返回词库" if self._reading_view else "阅读视图")
+        self.lookup_bar.setVisible(words and not self._reading_view)
+        self.context_panel.setVisible(words and not self._reading_view and self.btn_context.isChecked())
 
     def _build_splitter(self) -> QSplitter:
         """左栏与内容区分列，比例 3:5。"""
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
-        self.splitter.setHandleWidth(10)
+        self.splitter.setHandleWidth(1)
         self.splitter.addWidget(self._build_left_panel())
         self.splitter.addWidget(self._build_content_stack())
-        self.splitter.setStretchFactor(0, 3)
-        self.splitter.setStretchFactor(1, 5)
-        self.splitter.setSizes([350, 690])
+        self.splitter.setSizes([300, 820])
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
         return self.splitter
 
     def _build_content_stack(self) -> QWidget:
@@ -1218,14 +1287,10 @@ class MainWindow(QMainWindow):
     def _build_left_panel(self) -> QWidget:
         left = QWidget()
         left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(0, 0, 0, 0)
+        left.setObjectName("wordListPane")
+        left.setMinimumWidth(270)
+        left_layout.setContentsMargins(16, 20, 16, 14)
         left_layout.setSpacing(8)
-        # 显式顶部对齐。列表在复习 / 统计页会被藏起来，那一栏只剩这个条，
-        # 而 Qt 会把没有可拉伸项的布局按剩余空间摊开，三个分段于是漂在中间。
-        left_layout.addWidget(
-            self._build_page_bar(), 0, Qt.AlignmentFlag.AlignTop
-        )
-
         # 列表与筛选整包进一个容器：切到复习或统计时要把它们一起藏起来，
         # 而分段留在原地。逐个 `setVisible` 得记住七个子控件，漏一个就会在
         # 复习页上留一条孤零零的筛选框。
@@ -1252,22 +1317,20 @@ class MainWindow(QMainWindow):
         点「复习」会把「词组收藏」的选中态一起清掉。
         """
         bar = QWidget()
-        # 高度钉住。下面的列表在复习/统计页会隐藏，那一栏只剩这个条，
-        # 若不限高它会跟着布局被拉满，三个分段于是漂在左栏正中间。
-        bar.setFixedHeight(36)
-        layout = QHBoxLayout(bar)
+        layout = QVBoxLayout(bar)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setSpacing(7)
 
-        self.btn_page_words = QPushButton("生词本")
-        self.btn_page_review = QPushButton("复习")
+        self.btn_page_words = QPushButton("我的词库")
+        self.btn_page_review = QPushButton("今日复习")
         self.btn_page_stats = QPushButton("统计")
         for button in (self.btn_page_words, self.btn_page_review, self.btn_page_stats):
             button.setObjectName("page")
             button.setCheckable(True)
             button.setAutoExclusive(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            layout.addWidget(button, 1)
+            button.setMinimumHeight(44)
+            layout.addWidget(button)
 
         self.btn_page_words.setToolTip("词条列表与详情")
         self.btn_page_review.setToolTip("到期的词逐条复习，评分推进记忆计划")
@@ -1498,6 +1561,7 @@ class MainWindow(QMainWindow):
         self.btn_settings.clicked.connect(self._open_settings)
 
         self.list.currentItemChanged.connect(self._on_item_changed)
+        self.list.itemClicked.connect(self._select_compact_detail)
         self.list.verticalScrollBar().valueChanged.connect(self._on_list_scrolled)
         self.btn_context.toggled.connect(self._on_context_toggled)
         self.state_filter.currentIndexChanged.connect(self._on_state_filter_changed)
@@ -1539,8 +1603,8 @@ class MainWindow(QMainWindow):
         self._note_timer.setInterval(600)
         self._note_timer.timeout.connect(self._flush_edits)
 
-        QShortcut(QKeySequence("Ctrl+F"), self, activated=self.filter.setFocus)
-        QShortcut(QKeySequence("Ctrl+L"), self, activated=self.input.setFocus)
+        QShortcut(QKeySequence("Ctrl+F"), self, activated=self._focus_filter)
+        QShortcut(QKeySequence("Ctrl+L"), self, activated=self._focus_lookup)
         QShortcut(QKeySequence("Ctrl+I"), self, activated=self._do_import)
         QShortcut(QKeySequence("Escape"), self, activated=self.input.clear)
 
@@ -1617,15 +1681,28 @@ class MainWindow(QMainWindow):
         时 `_teardown_review` 触发的那次列表重载会落在已经隐藏的左栏上，
         多刷一遍而已，但「复习中间那几个词算不算进统计」会因此取决于点击顺序。
         """
+        if self._page == PAGE_WORDS and page != PAGE_WORDS and self.splitter.widget(0).isVisible():
+            self._word_split_sizes = self.splitter.sizes()
         if page != PAGE_REVIEW:
             self._teardown_review()
         self._page = page
         # 筛选与列表只在生词本页有意义。把它们留在复习页上，用户会以为筛选
         # 还能用，而它筛的是一栏看不见的东西。
         self._left_body.setVisible(page == PAGE_WORDS)
+        self.splitter.widget(0).setVisible(page == PAGE_WORDS)
+        self.lookup_bar.setVisible(page == PAGE_WORDS)
+        self.btn_add_word.setVisible(page == PAGE_WORDS)
+        self._reading_view = False
+        self._compact_list_mode = False
+        self._update_workspace_layout()
+        self.context_panel.setVisible(page == PAGE_WORDS and self.btn_context.isChecked())
+        self.page_title.setText({PAGE_WORDS: "我的词库", PAGE_REVIEW: "今日复习", PAGE_STATS: "学习统计"}[page])
+        self.page_subtitle.setText({PAGE_WORDS: "Keep the words you find", PAGE_REVIEW: "给记忆一点时间，也给自己一点耐心", PAGE_STATS: "看见一点一滴的积累"}[page])
+        {PAGE_WORDS: self.btn_page_words, PAGE_REVIEW: self.btn_page_review, PAGE_STATS: self.btn_page_stats}[page].setChecked(True)
         # 复习与统计是整页内容，左栏留下分段就够。收窄之后内容区拿回宽度，
         # 而分段仍然在原地，一眼就知道怎么回去。
-        self.splitter.setSizes([200, 840] if page != PAGE_WORDS else [350, 690])
+        if page == PAGE_WORDS:
+            self.splitter.setSizes(getattr(self, "_word_split_sizes", [300, 820]))
         if page == PAGE_REVIEW:
             self._open_review()
             return
@@ -1996,6 +2073,7 @@ class MainWindow(QMainWindow):
         self._apply_card_selection(current)
         if current is None:
             return
+        self._select_compact_detail()
         entry_id = int(current.data(_USER_ROLE))
         # 已经显示的就是这一条：直接返回，不要从库里重读一遍再渲染。
         #
@@ -2020,6 +2098,11 @@ class MainWindow(QMainWindow):
         # 「提示词版本是否落后」的标记，否则同一个词条搜索打开会提示、点击打开不提示。
         self._displayed_id = None if entry is None else entry_id
         self._show_entry(self.service.mark_stale(entry))
+
+    def _select_compact_detail(self, _item=None) -> None:
+        if self.width() < 1080 and self._page == PAGE_WORDS:
+            self._compact_list_mode = False
+            self._update_workspace_layout()
 
     def _show_entry(self, entry: Entry | None) -> None:
         """把词条渲染到详情区（**唯一入口**，两个调用点共用）。

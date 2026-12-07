@@ -998,7 +998,7 @@ EXPECT: dict = {
     "勾过不再提示更新": 0,
     "顶栏版本号徽章": lambda v: isinstance(v, str) and v.startswith("v"),
     "版本号已不在状态栏": lambda v: v is True,
-    "左栏三个分页": lambda v: v == ["生词本", "复习", "统计"],
+    "左栏三个分页": lambda v: v == ["我的词库", "今日复习", "统计"],
     "统计页已切换": lambda v: v is True,
     "统计页隐藏了列表": lambda v: v is True,
     "统计页四张卡都有数": lambda v: v is True,
@@ -2507,10 +2507,11 @@ def main() -> int:
         #    低结构图去验；这里要守的是另一半——**用户关着开关、画面不会突然
         #    变成清晰的棋盘压在他的正文下面**。
         apply(str(checker_path), False)
-        sharp = _strip_delta(window.grab().toImage(), 6, 20, 520)
+        # Sample the empty top edge of the credit strip, away from its text.
+        sharp = _strip_delta(window.grab().toImage(), 1, 350, 750)
         auto = bool(window._background.auto_blur)
         apply(str(checker_path), True)
-        blurred = _strip_delta(window.grab().toImage(), 6, 20, 520)
+        blurred = _strip_delta(window.grab().toImage(), 1, 350, 750)
         results["背景图模糊对比"] = {
             "清晰": sharp,
             "模糊": blurred,
@@ -3213,6 +3214,10 @@ def main() -> int:
         window._switch_mode(mw.MODE_WORDS)
         window._reload_list()
         app.processEvents()
+        # Narrow workspaces expose the list through their explicit toggle.
+        if window.btn_list_toggle.isVisible() and not window.splitter.widget(0).isVisible():
+            window.btn_list_toggle.click()
+            app.processEvents()
         results["待复习按钮在生词本模式可见"] = window.btn_review.isVisible()
         due_before = repo.due_count(review_mod.now_timestamp())
         probe = repo.upsert(Entry(lemma="reviewprobe", definition_zh="复习探针"))

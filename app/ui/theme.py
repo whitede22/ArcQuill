@@ -472,7 +472,7 @@ QDialog#reviewPane {
 }
 QLabel#reviewTitle    { font-size: 22px; font-weight: 700; color: $text; }
 QLabel#reviewProgress { font-size: 12px; color: $text2; }
-QLabel#reviewLemma    { font-size: 32px; font-weight: 700; color: $text; }
+QLabel#reviewLemma    { font-family: "Georgia"; font-size: 42px; font-weight: 400; color: $text; }
 QLabel#reviewPhonetic { font-size: 14px; color: $text2; }
 /* 提示行归到 `$text2`：它是**要读进去的一句话**（「先回想一下这个词的意思，
    再翻面看答案」），不是占位符——占位色只守 3:1，不该拿来承载正文。 */
@@ -487,7 +487,7 @@ QFrame#panel {
     border-radius: $radius_container;
 }
 
-QLabel#lemma    { font-size: 22px; font-weight: 600; color: $text; }
+QLabel#lemma    { font-family: "Georgia"; font-size: 42px; font-weight: 400; color: $text; }
 QLabel#phonetic { font-size: 13px; color: $text2; }
 QLabel#pos      { font-size: 12px; color: $text2; }
 QLabel#body     { font-size: 13px; color: $text; }
@@ -720,7 +720,7 @@ QFrame#card[selected="true"] {
     border: 1px solid $accent;
 }
 QFrame#card:hover { border-color: $accent; }
-QLabel#cardTitle { font-size: 14px; color: $text; font-weight: 600; }
+QLabel#cardTitle { font-family: "Georgia"; font-size: 17px; color: $text; font-weight: 600; }
 QLabel#cardPos   { font-size: 12px; color: $text2; }
 QLabel#cardGloss { font-size: 12px; color: $text2; }
 
@@ -819,6 +819,46 @@ QScrollBar::handle:horizontal {
     background: $scroll; border-radius: $radius_bar; min-width: 28px;
 }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+QMainWindow[hasBackground="true"] QFrame#appCredit { background: transparent; }
+
+/* Approved desktop workspace. All colours share the existing six-theme palette. */
+QFrame#appCredit { background: $bg; border: none; border-bottom: 1px solid $border; }
+QLabel#creditName { color: $text; font-size: 11px; font-weight: 600; }
+QLabel#creditText { color: $text2; font-size: 11px; }
+QFrame#appCredit QPushButton#versionBadge { background: transparent; border: none; padding: 3px 0; color: $text2; }
+QFrame#navigationRail { background: $track; border: none; border-right: 1px solid $border; }
+QFrame#navigationRail QPushButton#page, QPushButton#navigationLookup {
+    text-align: left; padding: 11px 17px; font-size: 14px;
+    background: transparent; border: none; border-radius: $radius_control; color: $text2;
+}
+QFrame#navigationRail QPushButton#page:checked { background: $accent_soft; color: $accent; font-weight: 600; }
+QFrame#navigationRail QPushButton#page:hover, QPushButton#navigationLookup:hover { background: $accent_soft; color: $accent; }
+QFrame#navigationRail QPushButton#bare { text-align: left; padding-left: 17px; font-size: 14px; }
+QWidget#workspace { background: transparent; }
+QFrame#workspaceHeader { background: $surface; border: none; border-bottom: 1px solid $border; }
+QLabel#workspaceTitle { color: $text; font-size: 23px; font-weight: 600; }
+QLabel#workspaceSubtitle { color: $text2; font-size: 12px; }
+QFrame#lookupBar { background: $surface; border: none; border-bottom: 1px solid $border; }
+QToolButton#workspaceMore { color: $text2; background: transparent; border: none; padding: 7px 10px; }
+QToolButton#workspaceMore::menu-indicator { width: 0; }
+QWidget#wordListPane { background: $surface; }
+QWidget#wordListPane QListWidget { background: $surface; border: none; border-radius: $radius_control; }
+QWidget#wordListPane QFrame#card { border: 1px solid transparent; }
+QWidget#wordListPane QFrame#card[selected="true"] { border-left: 3px solid $accent; }
+QFrame#exampleQuote { background: $track; border: none; border-left: 2px solid $accent; border-radius: $radius_control; }
+QLabel#exampleText { font-family: "Georgia"; font-size: 17px; color: $text; }
+QLabel#definitionZh { font-size: 19px; color: $text; padding: 8px 0; }
+QLabel#definitionEn { font-size: 13px; color: $text2; padding: 4px 0; }
+QFrame#reviewCard { background: $surface; border: 1px solid $border; border-radius: $radius_container; }
+QProgressBar#reviewProgressBar { background: $border; border: none; border-radius: $radius_bar; }
+QProgressBar#reviewProgressBar::chunk { background: $accent; border-radius: $radius_bar; }
+QDialog#reviewPane { background: $bg; border: none; }
+QListWidget#settingsNavigation { background: transparent; border: none; padding: 0; }
+QListWidget#settingsNavigation::item { padding: 13px 12px; margin-bottom: 5px; border-radius: $radius_control; color: $text2; }
+QListWidget#settingsNavigation::item:selected { background: $accent_soft; color: $accent; }
+QWidget#settingsPage { background: $surface; }
+QLabel#settingsPageTitle { font-size: 19px; font-weight: 600; color: $text; }
+
 """)
 
 # 模板里所有 `$name` 的白名单。`stylesheet()` 用它取值，selfcheck 用它验「每套
@@ -908,6 +948,10 @@ def _veil_rules(pal: dict[str, object]) -> str:
     """
     targets = (
         ("QFrame#panel", "surface", "panel"),
+        ("QFrame#navigationRail", "track", "panel"),
+        ("QFrame#workspaceHeader", "surface", "panel"),
+        ("QFrame#lookupBar", "surface", "panel"),
+        ("QWidget#wordListPane", "surface", "panel"),
         ("QListWidget", "track", ""),
         ("QStatusBar", "bg", "status"),
         ("QPushButton#bare", "surface", ""),
