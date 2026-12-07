@@ -31,7 +31,7 @@ from ..version import APP_VERSION, REPO_URL
 
 # 最新 Release 的接口。用 `releases/latest` 而不是 `releases`：后者要翻页、
 # 还要自己跳过草稿与预发布，而 GitHub 已经按「最新的正式版」定义了这个端点。
-RELEASES_API = f"{REPO_URL.replace('github.com', 'api.github.com')}/releases/latest"
+RELEASES_API = f"{REPO_URL.replace('https://github.com/', 'https://api.github.com/repos/')}/releases/latest"
 
 # 检查更新的超时。比查词的 30 秒短得多：这是一件后台的、可以失败的事，
 # 让它挂半分钟只会白占一个线程。

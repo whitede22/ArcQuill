@@ -57,6 +57,9 @@ class UpdateTests(unittest.TestCase):
         values.update(overrides)
         return update.ReleaseInfo(**values)
 
+    def test_github_latest_endpoint(self):
+        self.assertEqual(update.RELEASES_API, 'https://api.github.com/repos/whitede22/ArcQuill/releases/latest')
+
     def test_manifest_exact_files_and_digests(self):
         self.assertEqual(su.validate_archive(self.package, '9.9.9')['version'], '9.9.9')
         with zipfile.ZipFile(self.package, 'a') as archive:
