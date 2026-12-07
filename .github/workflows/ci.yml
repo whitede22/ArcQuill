@@ -56,6 +56,9 @@ jobs:
       - name: 自动更新事务与下载校验
         run: python scripts/update_check.py
 
+      - name: 双格式发布包契约
+        run: python scripts/package_check.py
+
       - name: 界面冒烟
         env:
           QT_QPA_PLATFORM: offscreen

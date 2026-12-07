@@ -1,0 +1,11 @@
+ArcQuill 安装说明 / Installation
+
+请选择独立的程序文件夹，可选择 D 盘等可写位置。安装按当前用户进行，通常不需要管理员权限。
+Choose an independent writable folder. Installation is for the current user and normally needs no administrator rights.
+
+词库、配置和密钥保存在 %USERPROFILE%\.arcquill，与程序目录分开。
+卸载仅移除程序，保留词库与配置。升级或重新安装前建议备份用户数据。
+Vocabulary, settings and keys stay in %USERPROFILE%\.arcquill. Uninstalling keeps that data.
+
+安装版与免安装 ZIP 使用同一份程序；应用内更新使用完整 ZIP，无需再次运行安装向导。
+The installer and portable ZIP contain the same application. In-app updates use the full ZIP package.
